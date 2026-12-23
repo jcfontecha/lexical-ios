@@ -684,6 +684,7 @@ open class Node: Codable {
     }
 
     internallyMarkNodeAsDirty(node: nodeToRemove, cause: .userInitiated)
+    internallyMarkNeighborsAsDirty(node: nodeToRemove)
     writeableParent.children.remove(at: index)
     let writableNodeToRemove = try nodeToRemove.getWritable()
     writableNodeToRemove.parent = nil
@@ -768,6 +769,7 @@ open class Node: Codable {
       let children = writableParent.children
       let index = children.firstIndex(of: writableNodeToInsert.key)
 
+      internallyMarkNeighborsAsDirty(node: writableNodeToInsert)
       if let index {
         writableParent.children.remove(at: index)
       } else {
