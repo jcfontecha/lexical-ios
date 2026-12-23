@@ -127,6 +127,7 @@ open class ElementNode: Node {
           throw LexicalError.invariantViolation("Node is not a child of its parent")
         }
 
+        internallyMarkNeighborsAsDirty(node: writeableNodeToAppend)
         writeableParent.children.remove(at: index)
       }
 

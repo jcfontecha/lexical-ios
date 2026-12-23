@@ -92,7 +92,9 @@ internal func internallyMarkNodeAsDirty(node: Node, cause: DirtyStatusCause = .e
   if let parent = latest.parent {
     internallyMarkParentElementsAsDirty(parentKey: parent, nodeMap: nodeMap, editor: editor)
   }
-  if let elementNode = node as? ElementNode {
+  // Blocks look the same wherever they are in the root, so adding or removing one leaves the others as they are. What changes with
+  // a neighbor is marked by `internallyMarkSiblingsAsDirty`.
+  if let elementNode = node as? ElementNode, !(elementNode is RootNode) {
     internallyMarkChildrenAsDirty(element: elementNode, nodeMap: nodeMap, editor: editor)
   }
 
@@ -106,6 +108,16 @@ internal func internallyMarkSiblingsAsDirty(node: Node, status: DirtyStatusCause
   }
   if let nextNode = node.getNextSibling() {
     internallyMarkNodeAsDirty(node: nextNode, cause: status)
+  }
+}
+
+/// For a node that is about to leave: the line break between two blocks belongs to one of them. Those that are dirty already keep
+/// their cause.
+internal func internallyMarkNeighborsAsDirty(node: Node) {
+  for neighbor in [node.getPreviousSibling(), node.getNextSibling()] {
+    if let neighbor, getActiveEditor()?.dirtyNodes[neighbor.key] == nil {
+      internallyMarkNodeAsDirty(node: neighbor)
+    }
   }
 }
 

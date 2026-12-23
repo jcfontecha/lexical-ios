@@ -12,6 +12,18 @@ internal struct TerminalBlockLayout {
   let isEmpty: Bool
 }
 
+/// Attributes that change how a stretch of text is drawn and nothing else: not its nodes, not its layout, and not what is
+/// copied. Only attributes that don't change the size of text make sense, such as colors and those of custom drawing.
+public struct RenderingAttributes {
+  public let range: NSRange
+  public let attributes: [NSAttributedString.Key: Any]
+
+  public init(range: NSRange, attributes: [NSAttributedString.Key: Any]) {
+    self.range = range
+    self.attributes = attributes
+  }
+}
+
 public class TextStorage: NSTextStorage {
 
   internal typealias CharacterLocation = Int
@@ -21,6 +33,12 @@ public class TextStorage: NSTextStorage {
   var mode: TextStorageEditingMode
   weak var editor: Editor?
   internal var terminalBlockLayout: TerminalBlockLayout?
+
+  /// What text looks like on top of its own attributes, while it is drawn.
+  internal private(set) var renderingAttributes: [RenderingAttributes] = []
+  internal var isDrawing = false
+  /// Text looked different that isn't part of the edit. It can't be drawn again before the layout managers know of the edit.
+  private var needsDisplay = false
 
   override public init() {
     backingAttributedString = NSMutableAttributedString()
@@ -52,7 +70,46 @@ public class TextStorage: NSTextStorage {
       editor?.log(.NSTextStorage, .error, "Index out of range")
       return [:]
     }
-    return backingAttributedString.attributes(at: location, effectiveRange: range)
+    guard isDrawing, !renderingAttributes.isEmpty else {
+      return backingAttributedString.attributes(at: location, effectiveRange: range)
+    }
+
+    var effectiveRange = NSRange()
+    var attributes = backingAttributedString.attributes(at: location, effectiveRange: &effectiveRange)
+    for rendering in renderingAttributes {
+      if rendering.range.contains(location) {
+        attributes.merge(rendering.attributes) { $1 }
+        effectiveRange = NSIntersectionRange(effectiveRange, rendering.range)
+      } else if rendering.range.location > location {
+        effectiveRange.length = min(effectiveRange.upperBound, rendering.range.location) - effectiveRange.location
+      } else {
+        let start = max(effectiveRange.location, rendering.range.upperBound)
+        effectiveRange = NSRange(location: start, length: effectiveRange.upperBound - start)
+      }
+    }
+    range?.pointee = effectiveRange
+    return attributes
+  }
+
+  internal func setRenderingAttributes(_ new: [RenderingAttributes]) {
+    guard !new.isEmpty || !renderingAttributes.isEmpty else { return }
+    let old = renderingAttributes
+    let whole = NSRange(location: 0, length: length)
+    renderingAttributes = new.compactMap {
+      let range = NSIntersectionRange($0.range, whole)
+      return range.length > 0 ? RenderingAttributes(range: range, attributes: $0.attributes) : nil
+    }
+    // Nothing is laid out again: only what is drawn changes.
+    for range in (old + renderingAttributes).map({ NSIntersectionRange($0.range, whole) }) where range.length > 0 {
+      layoutManagers.forEach { $0.invalidateDisplay(forCharacterRange: range) }
+    }
+  }
+
+  override open func processEditing() {
+    super.processEditing()
+    guard needsDisplay else { return }
+    needsDisplay = false
+    layoutManagers.forEach { $0.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: length)) }
   }
 
   override open func replaceCharacters(in range: NSRange, with attrString: NSAttributedString) {
@@ -79,6 +136,10 @@ public class TextStorage: NSTextStorage {
     // Mode is not none, so this change has already passed through Lexical
     beginEditing()
     backingAttributedString.replaceCharacters(in: range, with: str)
+    if !renderingAttributes.isEmpty {
+      renderingAttributes = []
+      needsDisplay = true
+    }
     edited(.editedCharacters, range: range, changeInLength: (str as NSString).length - range.length)
     endEditing()
   }
@@ -108,6 +169,8 @@ public class TextStorage: NSTextStorage {
           return // we should have a range selection by now, so this is unexpected
         }
         try selection.applyNativeSelection(nativeSelection)
+        // A corrected word looks like the one it takes the place of.
+        try selection.excludeEmptyEdges()
         try selection.insertText(str)
       }
       try editor.read {

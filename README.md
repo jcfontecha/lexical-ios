@@ -44,6 +44,14 @@ This is a **hard fork** of `facebook/lexical-ios`. It no longer tracks upstream:
 
 **Strict per-block Markdown export (`LexicalMarkdown.swift`).** `LexicalMarkdown.generateMarkdown(from: Node)` formats exactly one block through its existing `NodeMarkdownBlockSupport` exporter, removes the synthetic zero-width caret anchor, and throws when the supplied node does not support block Markdown export. This is the strict control-flow path for consumers whose source of truth is an ordered block list; the legacy whole-document exporter remains unchanged.
 
+**Drawing without a node change (`TextStorage.swift`, `LexicalView.swift`).** `LexicalView.setRenderingAttributes(_:)` lays colours and backgrounds over ranges of the text while it is drawn. They are never in the storage, the node tree or the history, and leave the characters that are edited.
+
+**Fixed line heights and dots (`AttributesUtils.swift`, `LayoutManagerDelegate.swift`, `LayoutManager.swift`, `ListPlugin.swift`).** `.fixedLineHeight` makes every line of a block equally high with its letters and caret in the middle, and `.bulletDiameter` draws a list's bullets as dots. Both are off unless a theme sets them.
+
+**Ends of a range in a neighbour (`RangeSelection.swift`, `Events.swift`, `TextStorage.swift`).** `RangeSelection.excludeEmptyEdges()` takes the ends of a range out of text nodes it covers nothing of, so an autocorrected or composed word keeps its own format instead of the one before it. Marked text is found by where it was inserted, which lets a word be composed right beside one of another format.
+
+**Long documents (`Reconciler.swift`, `Utils.swift`, `Node.swift`, `ElementNode.swift`).** Adjoining insertions are fixed as one range, and adding or removing a child of the root marks its neighbours dirty instead of every block.
+
 **Plus:** `CodeHighlightPlugin` and `StatePersistencePlugin` additions, `LinkPlugin` adjustments, and the Swift package declaring macOS 10.15 so `LexicalHTML` can depend on SwiftSoup.
 
 Full file list: `git diff --stat upstream/main HEAD -- Lexical Plugins`.

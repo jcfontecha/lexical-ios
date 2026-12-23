@@ -1067,6 +1067,22 @@ public class RangeSelection: BaseSelection {
     }
   }
 
+  /// Takes the ends of a selection out of text nodes it has nothing of. A place between two nodes is in both, and what replaces
+  /// the selection gets the format of the node it starts in.
+  public func excludeEmptyEdges() throws {
+    guard !isCollapsed() else { return }
+    let isForward = try anchor.isBefore(point: focus)
+    let (start, end) = isForward ? (anchor, focus) : (focus, anchor)
+    if start.type == .text, start.key != end.key, let node = try start.getNode() as? TextNode, start.offset == node.getTextPartSize(),
+      let next = node.getNextSibling() as? TextNode {
+      start.updatePoint(key: next.key, offset: 0, type: .text)
+    }
+    if end.type == .text, start.key != end.key, end.offset == 0, let node = try end.getNode() as? TextNode,
+      let previous = node.getPreviousSibling() as? TextNode {
+      end.updatePoint(key: previous.key, offset: previous.getTextPartSize(), type: .text)
+    }
+  }
+
   init?(nativeSelection: NativeSelection) {
     guard let range = nativeSelection.range, let editor = getActiveEditor(), !nativeSelection.selectionIsNodeOrObject else { return nil }
     let affinity = range.length == 0 ? .backward : nativeSelection.affinity

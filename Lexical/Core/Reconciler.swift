@@ -203,12 +203,20 @@ internal enum Reconciler {
         nonEmptyRangesToAddCount += 1
         editor.log(.reconciler, .verboseIncludingUserContent, "inserting at \(insertion.location), `\(attributedString.string)`")
         textStorage.insert(attributedString, at: insertion.location)
-        rangesInserted.append(NSRange(location: insertion.location, length: attributedString.length))
+        // As few ranges as possible: UIKit looks at the attributes of the whole text for each one it fixes.
+        if let last = rangesInserted.last, last.upperBound == insertion.location {
+          rangesInserted[rangesInserted.count - 1].length += attributedString.length
+        } else {
+          rangesInserted.append(NSRange(location: insertion.location, length: attributedString.length))
+        }
 
         // If this insertion corresponds to the marked text location, keep hold of the attributed string.
-        if let pointForAddition = markedTextPointForAddition, let length = markedTextOperation?.markedTextString.lengthAsNSString() {
-          if insertion.part == .text && pointForAddition.key == insertion.nodeKey && pointForAddition.offset + length <= attributedString.length {
+        if let markedTextOperation, insertion.part == .text {
+          let offset = markedTextOperation.selectionRangeToReplace.location - insertion.location
+          if offset >= 0 && offset + markedTextOperation.markedTextString.lengthAsNSString() <= attributedString.length {
             markedTextAttributedString = attributedString
+            // Between two nodes the location alone doesn't say which of them has the marked text.
+            markedTextPointForAddition = Point(key: insertion.nodeKey, offset: offset, type: .text)
           }
         }
       }
@@ -640,6 +648,9 @@ internal enum Reconciler {
     case .postamble:
       attributedString = NSAttributedString(string: node.getPostamble())
     }
+
+    // Nothing is inserted for it, so how it would look doesn't matter.
+    guard attributedString.length > 0 else { return attributedString }
 
     attributedString = AttributeUtils.attributedStringByAddingStyles(
       attributedString,
