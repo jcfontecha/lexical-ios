@@ -25,6 +25,20 @@ class LayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
     return paragraphStyle.paragraphSpacingBefore
   }
 
+  /// Where the letters of a line stand that is higher than they are. TextKit would put all of the extra height above them.
+  private static func centredBaseline(forGlyphRange glyphRange: NSRange, in layoutManager: NSLayoutManager, textStorage: NSTextStorage) -> CGFloat? {
+    let characterRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+    guard characterRange.length > 0,
+      let lineHeight = AttributeUtils.coerceCGFloat(textStorage.attribute(.fixedLineHeight, at: characterRange.location, effectiveRange: nil))
+    else { return nil }
+
+    var font: UIFont?
+    textStorage.enumerateAttribute(.font, in: characterRange) { value, _, _ in
+      if let value = value as? UIFont, value.pointSize > font?.pointSize ?? 0 { font = value }
+    }
+    return font.map { (lineHeight - $0.lineHeight) / 2 + $0.ascender }
+  }
+
   func layoutManager(
     _ layoutManager: NSLayoutManager,
     shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<CGRect>,
@@ -38,6 +52,11 @@ class LayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
     else { return false }
 
     var changed = false
+
+    if let baseline = Self.centredBaseline(forGlyphRange: glyphRange, in: layoutManager, textStorage: textStorage) {
+      baselineOffset.pointee = baseline
+      changed = true
+    }
 
     if glyphRange.location == 0 {
       let spacingBefore = Self.firstLineFragmentSpacingBefore(in: layoutManager)

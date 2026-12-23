@@ -161,15 +161,27 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
   }
 
   override public func drawBackground(forGlyphRange drawingGlyphRange: NSRange, at origin: CGPoint) {
-    super.drawBackground(forGlyphRange: drawingGlyphRange, at: origin)
-    draw(forGlyphRange: drawingGlyphRange, at: origin, handlers: customDrawingBackground)
+    whileDrawing {
+      super.drawBackground(forGlyphRange: drawingGlyphRange, at: origin)
+      draw(forGlyphRange: drawingGlyphRange, at: origin, handlers: customDrawingBackground)
+    }
   }
 
   override public func drawGlyphs(forGlyphRange drawingGlyphRange: NSRange, at origin: CGPoint) {
-    super.drawGlyphs(forGlyphRange: drawingGlyphRange, at: origin)
-    draw(forGlyphRange: drawingGlyphRange, at: origin, handlers: customDrawingText)
+    whileDrawing {
+      super.drawGlyphs(forGlyphRange: drawingGlyphRange, at: origin)
+      draw(forGlyphRange: drawingGlyphRange, at: origin, handlers: customDrawingText)
+    }
     drawCustomTruncationIfNeeded(forGlyphRange: drawingGlyphRange, at: origin)
     positionAllDecorators()
+  }
+
+  /// The text storage answers with its rendering attributes only in here.
+  private func whileDrawing(_ draw: () -> Void) {
+    let storage = textStorage as? TextStorage, wasDrawing = storage?.isDrawing ?? false
+    storage?.isDrawing = true
+    defer { storage?.isDrawing = wasDrawing }
+    draw()
   }
 
   private func drawCustomTruncationIfNeeded(forGlyphRange drawingGlyphRange: NSRange, at origin: CGPoint) {

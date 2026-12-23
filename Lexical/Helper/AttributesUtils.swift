@@ -149,6 +149,12 @@ enum AttributeUtils {
       styleFound = true
     }
 
+    if let fixedLineHeight = coerceCGFloat(attributes[.fixedLineHeight]) {
+      paragraphStyle.minimumLineHeight = fixedLineHeight
+      paragraphStyle.maximumLineHeight = fixedLineHeight
+      styleFound = true
+    }
+
     if let newLineSpacing = coerceCGFloat(attributes[.lineSpacing]) {
       paragraphStyle.lineSpacing = newLineSpacing
       styleFound = true
@@ -167,7 +173,7 @@ enum AttributeUtils {
     return styleFound ? paragraphStyle : nil
   }
 
-  private static func coerceCGFloat(_ object: Any?) -> CGFloat? {
+  internal static func coerceCGFloat(_ object: Any?) -> CGFloat? {
     if let object = object as? Int {
       return CGFloat(object)
     }

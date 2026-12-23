@@ -13,6 +13,7 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
   func textViewDidBeginEditing(textView: TextView)
   func textViewDidEndEditing(textView: TextView)
   func textViewShouldChangeText(_ textView: UITextView, range: NSRange, replacementText text: String) -> Bool
+  func textView(_ textView: TextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
   @available(iOS, deprecated: 17.0, message: "Use textView(_:primaryActionFor:defaultAction:) with UITextItem instead")
   func textView(_ textView: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool
 }
@@ -53,6 +54,11 @@ private struct LayoutGeometryState: Equatable {
   }
   weak var lexicalDelegate: LexicalTextViewDelegate?
   @objc public weak var cursorDelegate: TextViewCursorDelegate?
+
+  /// Undoes for the gestures and keys of the system. Lexical changes the text itself, so UITextView has nothing to undo.
+  public var editorUndoManager: UndoManager?
+  override public var undoManager: UndoManager? { editorUndoManager ?? super.undoManager }
+
   private var placeholderLabel: UILabel
 
   private let useInputDelegateProxy: Bool
@@ -201,6 +207,15 @@ private struct LayoutGeometryState: Equatable {
     } else {
       return super.canPerformAction(action, withSender: sender)
     }
+  }
+
+  @available(iOS 16.0, *)
+  override public func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+    let range = NSRange(
+      location: offset(from: beginningOfDocument, to: textRange.start),
+      length: offset(from: textRange.start, to: textRange.end))
+    return lexicalDelegate?.textView(self, editMenuForTextIn: range, suggestedActions: suggestedActions)
+      ?? super.editMenu(for: textRange, suggestedActions: suggestedActions)
   }
 
   override public func copy(_ sender: Any?) {
@@ -579,10 +594,13 @@ private struct LayoutGeometryState: Equatable {
     var lineFragmentGlyphRange = NSRange(location: 0, length: 0)
     let lineFragmentRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineFragmentGlyphRange)
     let usedLineFragmentRect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-    let fallbackLineMidY = caretLineMidY(
-      atCharacterOffset: cursorLocation,
-      characterLocation: characterLocation,
-      textStorage: textStorage)
+    // Walks every paragraph above the caret, so only when it is needed.
+    func fallbackLineMidY() -> CGFloat {
+      caretLineMidY(
+        atCharacterOffset: cursorLocation,
+        characterLocation: characterLocation,
+        textStorage: textStorage)
+    }
     rect.origin.x = caretX(
       atCharacterOffset: cursorLocation,
       characterLocation: characterLocation,
@@ -596,7 +614,7 @@ private struct LayoutGeometryState: Equatable {
     if cursorLocation >= textStorage.length,
        textStorage.length > 0,
        isLineBoundary(text.character(at: textStorage.length - 1)) {
-      rect.origin.y = textContainerInset.top + fallbackLineMidY - rect.height / 2
+      rect.origin.y = textContainerInset.top + fallbackLineMidY() - rect.height / 2
       rect.origin.y = max(rect.origin.y, textContainerInset.top + max(lineFragmentRect.minY, 0))
       return rect
     }
@@ -612,12 +630,13 @@ private struct LayoutGeometryState: Equatable {
     // spacing-before at the top of the used rect, above the glyphs.
     let lineMidY: CGFloat
     if usedLineFragmentRect.isEmpty {
-      lineMidY = fallbackLineMidY
+      lineMidY = fallbackLineMidY()
     } else {
       let glyphRunTop = usedLineFragmentRect.minY
         + (lineFragmentGlyphRange.location == 0
           ? LayoutManagerDelegate.firstLineFragmentSpacingBefore(in: layoutManager) : 0)
-      lineMidY = glyphRunTop + rect.height / 2
+      let fixedLineHeight = AttributeUtils.coerceCGFloat(textStorage.attribute(.fixedLineHeight, at: characterLocation, effectiveRange: nil))
+      lineMidY = glyphRunTop + (fixedLineHeight ?? rect.height) / 2
     }
     rect.origin.y = textContainerInset.top + lineMidY - rect.height / 2
     rect.origin.y = max(rect.origin.y, textContainerInset.top + max(lineFragmentRect.minY, 0))

@@ -20,9 +20,13 @@ public protocol LexicalViewDelegate: NSObjectProtocol {
   func textViewShouldChangeText(_ textView: LexicalView, range: NSRange, replacementText text: String) -> Bool
   @available(iOS, deprecated: 17.0, message: "Use textView(_:primaryActionFor:defaultAction:) with UITextItem instead")
   func textView(_ textView: LexicalView, shouldInteractWith URL: URL, in selection: RangeSelection?, interaction: UITextItemInteraction) -> Bool
+  /// The menu over selected text. Nil keeps the one the system suggests.
+  func textView(_ textView: LexicalView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
 }
 
 public extension LexicalViewDelegate {
+  func textView(_ textView: LexicalView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+
   @available(iOS, deprecated: 17.0, message: "Use textView(_:primaryActionFor:defaultAction:) with UITextItem instead")
   func textView(_ textView: LexicalView, shouldInteractWith URL: URL, in selection: RangeSelection?, interaction: UITextItemInteraction) -> Bool {
     return true
@@ -197,6 +201,14 @@ public extension LexicalViewDelegate {
       fatalError()
     }
     return textStorage
+  }
+
+  /// How stretches of the text are drawn on top of their own attributes.
+  public var renderingAttributes: [RenderingAttributes] { (textView.textStorage as? TextStorage)?.renderingAttributes ?? [] }
+
+  /// Changes how stretches of the text are drawn, instead of any given before. They are gone when the text changes.
+  public func setRenderingAttributes(_ attributes: [RenderingAttributes]) {
+    (textView.textStorage as? TextStorage)?.setRenderingAttributes(attributes)
   }
 
   @objc public var layoutManager: LayoutManager {
@@ -754,6 +766,10 @@ extension LexicalView: LexicalTextViewDelegate {
 
   func textViewDidEndEditing(textView: TextView) {
     delegate?.textViewDidEndEditing(textView: self)
+  }
+
+  func textView(_ textView: TextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+    delegate?.textView(self, editMenuForTextIn: range, suggestedActions: suggestedActions)
   }
 
   func textViewShouldChangeText(_ textView: UITextView, range: NSRange, replacementText text: String) -> Bool {

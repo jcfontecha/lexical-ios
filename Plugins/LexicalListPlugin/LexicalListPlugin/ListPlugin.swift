@@ -77,6 +77,20 @@ open class ListPlugin: Plugin {
         attributes.removeValue(forKey: .underlineStyle)
         attributes.removeValue(forKey: .strikethroughStyle)
         
+        if attributeValue.listItemCharacter == "•", let diameter = attributes[.bulletDiameter] as? CGFloat {
+          let font = attributes[.font] as? UIFont
+          let lineHeight = (attributes[.fixedLineHeight] as? CGFloat) ?? font?.lineHeight ?? firstLineFragment.height
+          (attributes[.foregroundColor] as? UIColor ?? .label).setFill()
+          UIBezierPath(
+            ovalIn: CGRect(
+              x: firstLineFragment.minX + attributeValue.characterIndentationPixels,
+              y: firstLineFragment.minY + spacingBefore + (lineHeight - diameter) / 2,
+              width: diameter,
+              height: diameter)
+          ).fill()
+          return
+        }
+
         // Only apply bullet styling to actual bullet characters (•), not numbers
         var verticalOffset: CGFloat = 0.0
         if attributeValue.listItemCharacter == "•" {
