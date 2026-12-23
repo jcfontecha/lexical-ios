@@ -108,6 +108,8 @@ public class TextStorage: NSTextStorage {
           return // we should have a range selection by now, so this is unexpected
         }
         try selection.applyNativeSelection(nativeSelection)
+        // A corrected word looks like the one it takes the place of.
+        try selection.excludeEmptyEdges()
         try selection.insertText(str)
       }
       try editor.read {

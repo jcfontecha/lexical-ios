@@ -22,11 +22,13 @@ internal func onInsertTextFromUITextView(text: String, editor: Editor, updateMod
     if let markedTextOperation = updateMode.markedTextOperation, markedTextOperation.createMarkedText == true, let rangeSelection = selection as? RangeSelection {
       // Here we special case STARTING or UPDATING a marked text operation.
       try rangeSelection.applySelectionRange(markedTextOperation.selectionRangeToReplace, affinity: .forward)
+      try rangeSelection.excludeEmptyEdges()
     } else if let markedRange = editor.getNativeSelection().markedRange, let rangeSelection = selection as? RangeSelection {
       // Here we special case ENDING a marked text operation by replacing all the marked text with the incoming text.
       // This is usually used by hardware keyboards e.g. when typing e-acute. Software keyboards such as Japanese
       // do not seem to use this way of ending marked text.
       try rangeSelection.applySelectionRange(markedRange, affinity: .forward)
+      try rangeSelection.excludeEmptyEdges()
     }
 
     if text == "\n" || text == "\u{2029}" {
