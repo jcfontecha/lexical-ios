@@ -78,6 +78,18 @@ final class AppKitTextViewTests: XCTestCase {
     try assertInStep()
   }
 
+  func testDeletingWhatIsOneCharacterToAReader() throws {
+    type("a👨‍👩‍👧e\u{301}")
+    view.doCommand(by: #selector(NSResponder.deleteBackward))
+    XCTAssertEqual(paragraphs, ["a👨‍👩‍👧"])
+    view.setSelectedRange(NSRange(location: 1, length: 0))
+    view.doCommand(by: #selector(NSResponder.deleteForward))
+    XCTAssertEqual(paragraphs, ["a"])
+    view.doCommand(by: #selector(NSResponder.deleteForward))
+    XCTAssertEqual(paragraphs, ["a"], "nothing after it")
+    try assertInStep()
+  }
+
   // MARK: - Selection
 
   func testSelectionCommands() throws {

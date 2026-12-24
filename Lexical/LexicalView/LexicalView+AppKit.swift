@@ -81,7 +81,14 @@ extension LexicalView {
 
     let isForward = direction == .forward
     switch granularity {
-    case .character: isForward ? textView.moveForwardAndModifySelection(nil) : textView.moveBackwardAndModifySelection(nil)
+    case .character:
+      // AppKit goes from one place of the caret to the next, and so past the invisible character of an empty line in the same step.
+      let range = textView.selectedRange(), text = textView.text as NSString
+      if isForward, range.upperBound < text.length {
+        textView.setSelectedRange(NSUnionRange(range, text.rangeOfComposedCharacterSequence(at: range.upperBound)))
+      } else if !isForward, range.location > 0 {
+        textView.setSelectedRange(NSUnionRange(range, text.rangeOfComposedCharacterSequence(at: range.location - 1)))
+      }
     case .word: isForward ? textView.moveWordForwardAndModifySelection(nil) : textView.moveWordBackwardAndModifySelection(nil)
     case .line: isForward ? textView.moveToEndOfLineAndModifySelection(nil) : textView.moveToBeginningOfLineAndModifySelection(nil)
     case .sentence, .paragraph:
