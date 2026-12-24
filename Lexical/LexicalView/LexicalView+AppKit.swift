@@ -36,7 +36,6 @@ extension LexicalView {
         scrollView.removeFromSuperview()
         scrollView.documentView = nil
         textView.isVerticallyResizable = false
-        textView.minSize = .zero
         addSubview(textView)
       }
       needsLayout = true
@@ -53,9 +52,8 @@ extension LexicalView {
     scrollView.frame = bounds
     let room = scrollView.contentView.bounds.size, insets = scrollView.contentInsets
     // At least as high as the view, so that a click below the text puts the caret at its end.
-    textView.minSize = CGSize(width: 0, height: max(room.height - insets.top - insets.bottom, 0))
-    if textView.frame.width != room.width { textView.setFrameSize(CGSize(width: room.width, height: textView.frame.height)) }
-    textView.sizeToFit()
+    let height = max(textView.sizeThatFits(room).height, room.height - insets.top - insets.bottom)
+    textView.setFrameSize(CGSize(width: room.width, height: height))
   }
 
   // MARK: - Frontend

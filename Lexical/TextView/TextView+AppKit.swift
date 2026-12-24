@@ -156,6 +156,14 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     (layoutManager as? LayoutManager)?.noteExternalGeometryChange()
   }
 
+  /// The view this is in says how high it is.
+  override public func setConstrainedFrameSize(_ desiredSize: NSSize) {
+    var view = superview
+    while let parent = view, !(parent is LexicalView) { view = parent.superview }
+    guard let view else { return super.setConstrainedFrameSize(desiredSize) }
+    view.needsLayout = true
+  }
+
   // MARK: - Selection
 
   internal var caretRange: NSRange {
@@ -172,8 +180,21 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     let old = selectedRanges
     super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
     isSelecting = stillSelecting || isSelecting && selectedRanges == old
-    guard !stillSelecting, !isUpdatingNativeSelection, !isEditingTextStorage, isSelecting || selectedRanges != old else { return }
+    guard !stillSelecting, isSelecting || selectedRanges != old else { return }
     isSelecting = false
+    tellSelection()
+  }
+
+  /// AppKit sets the same selection again on its own, which says nothing. From code it does, as in UITextView, but for Lexical
+  /// itself while it changes the text.
+  override public func setSelectedRange(_ range: NSRange) {
+    let old = selectedRanges
+    super.setSelectedRange(range)
+    if selectedRanges == old, !isMarkingText, !editor.isUpdating { tellSelection() }
+  }
+
+  private func tellSelection() {
+    guard !isUpdatingNativeSelection, !isEditingTextStorage else { return }
     onSelectionChange(editor: editor)
     syncTypingAttributesFromCaret()
   }

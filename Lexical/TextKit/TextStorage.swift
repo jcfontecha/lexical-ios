@@ -163,7 +163,12 @@ public class TextStorage: NSTextStorage {
     super.processEditing()
     guard needsDisplay else { return }
     needsDisplay = false
+    #if canImport(UIKit)
     layoutManagers.forEach { $0.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: length)) }
+    #else
+    // AppKit's `invalidateDisplay` asks for glyphs, which there are none of while the text changes.
+    layoutManagers.forEach { $0.firstTextView?.needsDisplay = true }
+    #endif
   }
 
   override open func replaceCharacters(in range: NSRange, with attrString: NSAttributedString) {
