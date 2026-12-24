@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /**
  Used to initialize an Editor with a Theme and some Plugins.
@@ -26,11 +30,11 @@ import UIKit
 
 internal enum DecoratorCacheItem {
   case needsCreation
-  case cachedView(UIView)
-  case unmountedCachedView(UIView)
-  case needsDecorating(UIView)
+  case cachedView(PlatformView)
+  case unmountedCachedView(PlatformView)
+  case needsDecorating(PlatformView)
 
-  var view: UIView? {
+  var view: PlatformView? {
     switch self {
     case .needsCreation:
       return nil
@@ -463,7 +467,7 @@ public class Editor: NSObject {
     return frontend?.nativeSelection ?? NativeSelection()
   }
 
-  internal func moveNativeSelection(type: NativeSelectionModificationType, direction: UITextStorageDirection, granularity: UITextGranularity) {
+  internal func moveNativeSelection(type: NativeSelectionModificationType, direction: TextStorageDirection, granularity: TextGranularity) {
     frontend?.moveNativeSelection(type: type, direction: direction, granularity: granularity)
   }
 

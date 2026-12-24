@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 internal struct TerminalBlockLayout {
   let attributes: BlockLevelAttributes?
@@ -60,6 +64,13 @@ public class TextStorage: NSTextStorage {
   required init?(coder: NSCoder) {
     fatalError("\(#function) has not been implemented")
   }
+
+  #if !canImport(UIKit)
+  @available(*, unavailable)
+  required init?(pasteboardPropertyList propertyList: Any, ofType type: NSPasteboard.PasteboardType) {
+    fatalError("\(#function) has not been implemented")
+  }
+  #endif
 
   override open var string: String {
     return backingAttributedString.string
@@ -229,7 +240,9 @@ public class TextStorage: NSTextStorage {
         let updatedNativeSelection = try createNativeSelection(from: updatedSelection, editor: editor)
         try frontend.updateNativeSelection(from: updatedSelection)
         frontend.syncTypingAttributesFromCaret()
+        #if canImport(UIKit)
         frontend.interceptNextSelectionChangeAndReplaceWithRange = updatedNativeSelection.range
+        #endif
       }
 
       frontend.showPlaceholderText()

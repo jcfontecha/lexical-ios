@@ -6,7 +6,11 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public class RangeSelection: BaseSelection {
 
@@ -1016,7 +1020,7 @@ public class RangeSelection: BaseSelection {
     try insertText("")
   }
 
-  internal func modify(alter: NativeSelectionModificationType, isBackward: Bool, granularity: UITextGranularity) throws {
+  internal func modify(alter: NativeSelectionModificationType, isBackward: Bool, granularity: TextGranularity) throws {
     let collapse = alter == .move
 
     guard let editor = getActiveEditor() else {
@@ -1051,7 +1055,7 @@ public class RangeSelection: BaseSelection {
     try applySelectionRange(range, affinity: range.length == 0 ? .backward : nativeSelection.affinity)
   }
 
-  internal func applySelectionRange(_ range: NSRange, affinity: UITextStorageDirection) throws {
+  internal func applySelectionRange(_ range: NSRange, affinity: TextStorageDirection) throws {
     guard let editor = getActiveEditor() else {
       throw LexicalError.invariantViolation("Calling applyNativeSelection when no active editor")
     }

@@ -7,7 +7,11 @@
 
 import Foundation
 import Lexical
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 enum MergeAction {
   case historyMerge

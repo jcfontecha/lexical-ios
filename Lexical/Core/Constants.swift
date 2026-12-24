@@ -6,7 +6,11 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public struct NodeType: Hashable, RawRepresentable {
   public init(rawValue: String) {
@@ -39,13 +43,13 @@ enum LexicalConstants {
   // key overrides any face or family key that we set. Hence we provide a default font of
   // Helvetica instead. Note that we need a fallback to something non-optional, hence
   // we do use system font if Helvetica cannot be found. This should never happen.
-  static let defaultFont = UIFont(name: "Helvetica", size: 15.0) ?? UIFont.systemFont(ofSize: 15.0)
+  static let defaultFont = PlatformFont(name: "Helvetica", size: 15.0) ?? PlatformFont.systemFont(ofSize: 15.0)
 
-  static let defaultColor: UIColor = {
+  static let defaultColor: PlatformColor = {
     if #available(iOS 13.0, *) {
-      return UIColor.label
+      return PlatformColor.platformLabel
     } else {
-      return UIColor.black
+      return PlatformColor.black
     }
   }()
 

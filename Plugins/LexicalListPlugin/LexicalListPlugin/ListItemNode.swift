@@ -7,7 +7,11 @@
 
 import Foundation
 import Lexical
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 extension NodeType {
   // don't make this `listItem` keep it all lowercased

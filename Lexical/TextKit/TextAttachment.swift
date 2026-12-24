@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public class TextAttachment: NSTextAttachment {
   public var key: NodeKey?
@@ -32,7 +36,7 @@ public class TextAttachment: NSTextAttachment {
   }
 
   // necessary to stop UIKit drawing a placeholder image
-  override public func image(forBounds imageBounds: CGRect, textContainer: NSTextContainer?, characterIndex charIndex: Int) -> UIImage? {
-    return UIImage()
+  override public func image(forBounds imageBounds: CGRect, textContainer: NSTextContainer?, characterIndex charIndex: Int) -> PlatformImage? {
+    return PlatformImage()
   }
 }

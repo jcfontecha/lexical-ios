@@ -5,12 +5,16 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 // This is an ObjC class because it needs to conform to NSObject's equality, otherwise the Layout Manager
 // can't iterate through attributes properly.
 @objc public class CodeBlockCustomDrawingAttributes: NSObject {
-  public init(background: UIColor, border: UIColor, borderWidth: CGFloat, cornerRadius: CGFloat = 0, horizontalInset: CGFloat = 0) {
+  public init(background: PlatformColor, border: PlatformColor, borderWidth: CGFloat, cornerRadius: CGFloat = 0, horizontalInset: CGFloat = 0) {
     self.background = background
     self.border = border
     self.borderWidth = borderWidth
@@ -18,8 +22,8 @@ import UIKit
     self.horizontalInset = horizontalInset
   }
 
-  let background: UIColor
-  let border: UIColor
+  let background: PlatformColor
+  let border: PlatformColor
   let borderWidth: CGFloat
   let cornerRadius: CGFloat
   let horizontalInset: CGFloat
@@ -146,14 +150,14 @@ extension CodeNode {
   internal static var codeBlockBackgroundDrawing: CustomDrawingHandler {
     get {
       return { attributeKey, attributeValue, layoutManager, attributeRunCharacterRange, granularityExpandedCharacterRange, glyphRange, rect, firstLineFragment in
-        guard let context = UIGraphicsGetCurrentContext(), let attributeValue = attributeValue as? CodeBlockCustomDrawingAttributes else { return }
+        guard let context = CGContext.current, let attributeValue = attributeValue as? CodeBlockCustomDrawingAttributes else { return }
 
         let rect = attributeValue.horizontalInset > 0
           ? rect.insetBy(dx: attributeValue.horizontalInset, dy: 0)
           : rect
 
         if attributeValue.cornerRadius > 0 {
-          let path = UIBezierPath(roundedRect: rect, cornerRadius: attributeValue.cornerRadius)
+          let path = PlatformBezierPath(roundedRect: rect, cornerRadius: attributeValue.cornerRadius)
           context.saveGState()
           context.addPath(path.cgPath)
           context.setFillColor(attributeValue.background.cgColor)

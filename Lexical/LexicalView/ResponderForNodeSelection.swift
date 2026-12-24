@@ -6,8 +6,13 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
+#if canImport(UIKit)
 class ResponderForNodeSelection: UIResponder, UIKeyInput {
 
   private weak var editor: Editor?
@@ -47,3 +52,44 @@ class ResponderForNodeSelection: UIResponder, UIKeyInput {
     }
   }
 }
+#else
+class ResponderForNodeSelection: NSResponder {
+
+  private weak var editor: Editor?
+  private weak var textStorage: TextStorage?
+
+  init(editor: Editor, textStorage: TextStorage, nextResponder: NSResponder) {
+    self.editor = editor
+    self.textStorage = textStorage
+    super.init()
+    self.nextResponder = nextResponder
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func isFirstResponder(in window: NSWindow?) -> Bool { window?.firstResponder === self }
+
+  override var acceptsFirstResponder: Bool { true }
+
+  override func keyDown(with event: NSEvent) {
+    interpretKeyEvents([event])
+  }
+
+  override func insertText(_ insertString: Any) {
+    guard let editor, let textStorage, let text = insertString as? String else { return }
+    textStorage.mode = TextStorageEditingMode.controllerMode
+    editor.dispatchCommand(type: .insertText, payload: text)
+    textStorage.mode = TextStorageEditingMode.none
+  }
+
+  override func deleteBackward(_ sender: Any?) {
+    editor?.dispatchCommand(type: .deleteCharacter, payload: true)
+  }
+
+  override func insertNewline(_ sender: Any?) {
+    insertText("\n")
+  }
+}
+#endif

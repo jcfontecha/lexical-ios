@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Room kept open below a paragraph, with a view of the host's laid over it.
 ///
@@ -15,10 +19,11 @@ public struct ParagraphSpace: Equatable {
   /// The paragraph, or any other block, that the space is below.
   public let key: NodeKey
   public let height: CGFloat
-  /// Gets the width of the text and the height of the space. VoiceOver reads its `accessibilityLabel` in its place in the text.
-  public let view: UIView
+  /// Gets the width of the text and the height of the space. VoiceOver reads its `accessibilityLabel` in its place in the text,
+  /// or on macOS has it as an element inside the text view.
+  public let view: PlatformView
 
-  public init(key: NodeKey, height: CGFloat, view: UIView) {
+  public init(key: NodeKey, height: CGFloat, view: PlatformView) {
     self.key = key
     self.height = height
     self.view = view
@@ -49,6 +54,7 @@ extension TextStorage {
     return paragraph.length > 0 ? paragraph.upperBound - 1 : paragraph.location
   }
 
+  #if canImport(UIKit)
   /// The text with what stands in the spaces read in its place.
   internal func readingSpaces(in text: NSAttributedString) -> NSAttributedString {
     guard text.length == length else { return text }
@@ -65,4 +71,5 @@ extension TextStorage {
   private static func endsLine(_ character: unichar) -> Bool {
     character == 0x000A || character == 0x000D || character == 0x2029
   }
+  #endif
 }

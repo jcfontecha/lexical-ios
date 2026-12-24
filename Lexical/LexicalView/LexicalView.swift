@@ -6,7 +6,11 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The LexicalViewDelegate allows customisation of certain things, most of which correspond to
 /// UITextView delegate methods.
@@ -18,27 +22,36 @@ public protocol LexicalViewDelegate: NSObjectProtocol {
   func textViewDidBeginEditing(textView: LexicalView)
   func textViewDidEndEditing(textView: LexicalView)
   func textViewShouldChangeText(_ textView: LexicalView, range: NSRange, replacementText text: String) -> Bool
+  #if canImport(UIKit)
   @available(iOS, deprecated: 17.0, message: "Use textView(_:primaryActionFor:defaultAction:) with UITextItem instead")
   func textView(_ textView: LexicalView, shouldInteractWith URL: URL, in selection: RangeSelection?, interaction: UITextItemInteraction) -> Bool
+  #else
+  /// Whether a click opens a link in text that can be edited.
+  func textView(_ textView: LexicalView, shouldInteractWith URL: URL, in selection: RangeSelection?) -> Bool
+  #endif
   /// The menu over selected text. Nil keeps the one the system suggests.
-  func textView(_ textView: LexicalView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
+  func textView(_ textView: LexicalView, editMenuForTextIn range: NSRange, suggestedActions: [PlatformMenuElement]) -> PlatformMenu?
 }
 
 public extension LexicalViewDelegate {
-  func textView(_ textView: LexicalView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+  func textView(_ textView: LexicalView, editMenuForTextIn range: NSRange, suggestedActions: [PlatformMenuElement]) -> PlatformMenu? { nil }
 
+  #if canImport(UIKit)
   @available(iOS, deprecated: 17.0, message: "Use textView(_:primaryActionFor:defaultAction:) with UITextItem instead")
   func textView(_ textView: LexicalView, shouldInteractWith URL: URL, in selection: RangeSelection?, interaction: UITextItemInteraction) -> Bool {
     return true
   }
+  #else
+  func textView(_ textView: LexicalView, shouldInteractWith URL: URL, in selection: RangeSelection?) -> Bool { true }
+  #endif
 }
 
 @objc public class LexicalPlaceholderText: NSObject {
   public var text: String
-  public var font: UIFont
-  public var color: UIColor
+  public var font: PlatformFont
+  public var color: PlatformColor
 
-  @objc public init(text: String, font: UIFont, color: UIColor) {
+  @objc public init(text: String, font: PlatformFont, color: PlatformColor) {
     self.text = text
     self.font = font
     self.color = color
@@ -52,7 +65,7 @@ public extension LexicalViewDelegate {
 /// In order to avoid the possibility of accidentally using UITextView methods that Lexical does not expect, we've
 /// encapsulated our UITextView subclass as a private property of LexicalView. The aim is to consider the UITextView
 /// as below the abstraction level for developers using Lexical.
-@objc public class LexicalView: UIView, Frontend {
+@objc public class LexicalView: PlatformView, Frontend {
   /// A main-thread callback for asynchronous layout-change deliveries.
   public typealias LayoutListener = (LexicalLayoutChange) -> Void
 
@@ -63,18 +76,25 @@ public extension LexicalViewDelegate {
   private var layoutChangeDeliveryScheduled = false
 
   var textLayoutWidth: CGFloat {
-    return max(textView.bounds.width - textView.textContainerInset.left - textView.textContainerInset.right - 2 * textView.textContainer.lineFragmentPadding, 0)
+    let padding = layoutManager.textContainers.first?.lineFragmentPadding ?? 0
+    return max(textView.bounds.width - textContainerInsets.left - textContainerInsets.right - 2 * padding, 0)
   }
 
   /// The underlying UITextView. Note that this should not be accessed unless there's no way to do what you want
   /// using the Lexical API.
   @objc public let textView: TextView
   let responderForNodeSelection: ResponderForNodeSelection
+  #if !canImport(UIKit)
+  /// What the text scrolls in while `isScrollEnabled` is on. Its content insets are the host's to set.
+  public let scrollView = NSScrollView()
+  #endif
 
   @objc public init(editorConfig: EditorConfig, featureFlags: FeatureFlags, placeholderText: LexicalPlaceholderText? = nil) {
     self.textView = TextView(editorConfig: editorConfig, featureFlags: featureFlags)
+    #if canImport(UIKit)
     self.textView.showsVerticalScrollIndicator = false
     self.textView.clipsToBounds = true
+    #endif
     self.placeholderText = placeholderText
 
     guard let textStorage = textView.textStorage as? TextStorage else {
@@ -91,9 +111,13 @@ public extension LexicalViewDelegate {
       self.textView.setPlaceholderText(placeholderText.text, textColor: placeholderText.color, font: placeholderText.font)
     }
 
+    #if canImport(UIKit)
     addSubview(self.textView)
+    #else
+    setUpScrollView()
+    #endif
 
-    defaultViewMargins = textView.textContainerInset
+    defaultViewMargins = textContainerInsets
   }
 
   required init?(coder: NSCoder) {
@@ -220,6 +244,7 @@ public extension LexicalViewDelegate {
     textView.setSpaces(spaces)
   }
 
+  #if canImport(UIKit)
   /// A text view is one element to VoiceOver, so the views in the spaces, which may be buttons, come after it.
   override public var accessibilityElements: [Any]? {
     get {
@@ -228,6 +253,7 @@ public extension LexicalViewDelegate {
     }
     set { super.accessibilityElements = newValue }
   }
+  #endif
 
   @objc public var layoutManager: LayoutManager {
     guard let layoutManager = self.textView.layoutManager as? LayoutManager else {
@@ -290,6 +316,10 @@ public extension LexicalViewDelegate {
         actualCharacterRange: nil
       )
       layoutManager.ensureLayout(forGlyphRange: glyphRange)
+      #if !canImport(UIKit)
+      // AppKit lays out the empty line at the end only with the whole container.
+      if characterRanges.values.contains(where: { $0.upperBound == textLength }) { layoutManager.ensureLayout(for: textContainer) }
+      #endif
     } else {
       layoutManager.ensureLayout(for: textContainer)
     }
@@ -327,8 +357,8 @@ public extension LexicalViewDelegate {
       }
 
       let textViewRect = textContainerRect.offsetBy(
-        dx: textView.textContainerInset.left,
-        dy: textView.textContainerInset.top
+        dx: textContainerInsets.left,
+        dy: textContainerInsets.top
       )
       result[key] = NodeGeometry(
         nodeKey: key,
@@ -370,10 +400,11 @@ public extension LexicalViewDelegate {
     }
   }
 
-  @objc public var textContainerInsets: UIEdgeInsets {
-    textView.textContainerInset
+  @objc public var textContainerInsets: PlatformEdgeInsets {
+    textView.containerInsets
   }
 
+  #if canImport(UIKit)
   var nativeSelection: NativeSelection {
     if responderForNodeSelection.isFirstResponder {
       return NativeSelection(range: nil, opaqueRange: nil, affinity: .forward, markedRange: nil, markedOpaqueRange: nil, selectionIsNodeOrObject: true)
@@ -396,6 +427,7 @@ public extension LexicalViewDelegate {
     }
     return NativeSelection(range: selectionNSRange, opaqueRange: selectionOpaqueRange, affinity: selectionAffinity, markedRange: markedNSRange, markedOpaqueRange: markedOpaqueRange, selectionIsNodeOrObject: false)
   }
+  #endif
 
   var isUpdatingNativeSelection: Bool {
     get {
@@ -407,13 +439,14 @@ public extension LexicalViewDelegate {
   }
 
   var isEmpty: Bool {
-    textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
-  var viewForDecoratorSubviews: UIView? {
+  var viewForDecoratorSubviews: PlatformView? {
     textView
   }
 
+  #if canImport(UIKit)
   func moveNativeSelection(type: NativeSelectionModificationType, direction: UITextStorageDirection, granularity: UITextGranularity) {
     textView.isUpdatingNativeSelection = true
 
@@ -447,6 +480,7 @@ public extension LexicalViewDelegate {
     textView.selectedTextRange = newTextRange
     textView.isUpdatingNativeSelection = false
   }
+  #endif
 
   func unmarkTextWithoutUpdate() {
     textView.unmarkTextWithoutUpdate()
@@ -459,7 +493,11 @@ public extension LexicalViewDelegate {
   func updateNativeSelection(from selection: BaseSelection) throws {
     guard let selection = selection as? RangeSelection else {
       // we don't have a range selection.
+      #if canImport(UIKit)
       _ = responderForNodeSelection.becomeFirstResponder()
+      #else
+      window?.makeFirstResponder(responderForNodeSelection)
+      #endif
       return
     }
     try textView.updateNativeSelection(from: selection)
@@ -481,6 +519,7 @@ public extension LexicalViewDelegate {
     textView.resetSelectedRange()
   }
 
+  #if canImport(UIKit)
   var interceptNextSelectionChangeAndReplaceWithRange: NSRange? {
     get {
       textView.interceptNextSelectionChangeAndReplaceWithRange
@@ -489,12 +528,14 @@ public extension LexicalViewDelegate {
       textView.interceptNextSelectionChangeAndReplaceWithRange = newValue
     }
   }
+  #endif
 
   // MARK: - Other stuff
 
   public weak var delegate: LexicalViewDelegate?
-  var defaultViewMargins: UIEdgeInsets = .zero
+  var defaultViewMargins: PlatformEdgeInsets = .zero
 
+  #if canImport(UIKit)
   /// Sets the accessibility identifier of the underlying text view
   public var textViewAccessibilityIdentifier: String? {
     get {
@@ -524,6 +565,7 @@ public extension LexicalViewDelegate {
       textView.backgroundColor = newValue
     }
   }
+  #endif
 
   /// Configure the placeholder text shown by this Lexical view when there is no text.
   ///
@@ -538,6 +580,7 @@ public extension LexicalViewDelegate {
     }
   }
 
+  #if canImport(UIKit)
   /// Returns the current selected text range according to the underlying UITextView.
   ///
   /// This needs a refactor. Probably this method should be deleted entirely (and the recommended approach for working with
@@ -547,11 +590,12 @@ public extension LexicalViewDelegate {
       textView.selectedTextRange
     }
   }
+  #endif
 
   /// Returns the attributed string fetched from the underlying text view's text storage.
   public var attributedText: NSAttributedString {
     get {
-      textView.attributedText
+      NSAttributedString(attributedString: textStorage)
     }
   }
 
@@ -570,6 +614,7 @@ public extension LexicalViewDelegate {
     }
   }
 
+  #if canImport(UIKit)
   /// A proxy for the underlying `UITextView`'s `isScrollEnabled` property.
   public var isScrollEnabled: Bool {
     get {
@@ -609,14 +654,16 @@ public extension LexicalViewDelegate {
       textView.textInputMode
     }
   }
+  #endif
 
   /// A convenience method for working out if there is any text in the text view.
   public var isTextViewEmpty: Bool {
     get {
-      textView.text.lengthAsNSString() == 0
+      textStorage.length == 0
     }
   }
 
+  #if canImport(UIKit)
   /// A proxy for the underlying UITextView's `isFirstResponder` method
   public var textViewIsFirstResponder: Bool {
     get {
@@ -757,13 +804,30 @@ public extension LexicalViewDelegate {
     textView.inputDelegate?.selectionWillChange(textView)
     textView.inputDelegate?.selectionDidChange(textView)
   }
+  #endif
 }
 
 // MARK: - LexicalTextViewDelegate
 
+#if canImport(UIKit)
+typealias LexicalTextView = UITextView
+#else
+typealias LexicalTextView = TextView
+#endif
+
 extension LexicalView: LexicalTextViewDelegate {
+  #if canImport(UIKit)
   @available(iOS, deprecated: 17.0, message: "Use textView(_:primaryActionFor:defaultAction:) with UITextItem instead")
   func textView(_ textView: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
+    delegate?.textView(self, shouldInteractWith: URL, in: selection(of: characterRange), interaction: interaction) ?? false
+  }
+  #else
+  func textView(_ textView: TextView, shouldInteractWith URL: URL, in characterRange: NSRange) -> Bool {
+    delegate?.textView(self, shouldInteractWith: URL, in: selection(of: characterRange)) ?? false
+  }
+  #endif
+
+  private func selection(of characterRange: NSRange) -> RangeSelection? {
     var selection: RangeSelection?
 
     do {
@@ -775,7 +839,7 @@ extension LexicalView: LexicalTextViewDelegate {
       print("Error received in LexicalView(shouldInteractWith): \(error.localizedDescription)")
     }
 
-    return delegate?.textView(self, shouldInteractWith: URL, in: selection, interaction: interaction) ?? false
+    return selection
   }
 
   func textViewDidBeginEditing(textView: TextView) {
@@ -786,11 +850,11 @@ extension LexicalView: LexicalTextViewDelegate {
     delegate?.textViewDidEndEditing(textView: self)
   }
 
-  func textView(_ textView: TextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+  func textView(_ textView: TextView, editMenuForTextIn range: NSRange, suggestedActions: [PlatformMenuElement]) -> PlatformMenu? {
     delegate?.textView(self, editMenuForTextIn: range, suggestedActions: suggestedActions)
   }
 
-  func textViewShouldChangeText(_ textView: UITextView, range: NSRange, replacementText text: String) -> Bool {
+  func textViewShouldChangeText(_ textView: LexicalTextView, range: NSRange, replacementText text: String) -> Bool {
     if let delegate {
       return delegate.textViewShouldChangeText(self, range: range, replacementText: text)
     }
