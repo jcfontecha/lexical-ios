@@ -146,6 +146,7 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     placeholderLabel.setFrameOrigin(
       CGPoint(x: textContainerInsets.left + (textContainer?.lineFragmentPadding ?? 0) - placeholderLabel.alignmentRectInsets.left, y: textContainerInsets.top))
     (layoutManager as? LayoutManager)?.positionSpaces(in: textContainerInsets)
+    placeCaret()
   }
 
   override public func setFrameSize(_ newSize: NSSize) {
@@ -162,6 +163,21 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     while let parent = view, !(parent is LexicalView) { view = parent.superview }
     guard let view else { return super.setConstrainedFrameSize(desiredSize) }
     view.needsLayout = true
+  }
+
+  // MARK: - Caret
+
+  /// AppKit has the caret as high as its line. This makes it as high as the letters.
+  override public func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+    super.updateInsertionPointStateAndRestartTimer(restartFlag)
+    placeCaret()
+  }
+
+  private func placeCaret() {
+    guard selectedRange().length == 0, let caret = subviews.first(where: { $0 is NSTextInsertionIndicator }) else { return }
+    let letters = caretRect(at: selectedRange().location, affinity: selectionAffinity)
+    guard letters.height > 0, caret.frame.minY != letters.minY || caret.frame.height != letters.height else { return }
+    caret.frame = CGRect(x: letters.minX, y: letters.minY, width: caret.frame.width, height: letters.height)
   }
 
   // MARK: - Selection
@@ -185,13 +201,39 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     tellSelection()
   }
 
-  /// AppKit sets the same selection again on its own, which says nothing. From code it does, as in UITextView, but for Lexical
-  /// itself while it changes the text.
+  /// The same selection again is told too, as in UITextView. While the text changes it says nothing: AppKit and Lexical both set it then.
   override public func setSelectedRange(_ range: NSRange) {
     let old = selectedRanges
     super.setSelectedRange(range)
-    if selectedRanges == old, !isMarkingText, !editor.isUpdating { tellSelection() }
+    let isEditing = !(textStorage?.editedMask ?? []).isEmpty || editor.isUpdating
+    if selectedRanges == old, !isMarkingText, !isEditing { tellSelection() }
   }
+
+  /// The invisible character of an empty line has a place on each side, which look the same. The caret is always before it.
+  private func isAfterEmptyLineAnchor(_ location: Int) -> Bool {
+    guard let text = textStorage?.string as NSString?, location > 0, location <= text.length,
+      emptyTextInvisibleScalarValues.contains(UInt32(text.character(at: location - 1)))
+    else { return false }
+    return (location == 1 || Self.isLineBoundary(text.character(at: location - 2))) && (location == text.length || Self.isLineBoundary(text.character(at: location)))
+  }
+
+  /// Moves on when all that was passed is the invisible character of an empty line.
+  private func passingEmptyLineAnchor(_ move: () -> Void) {
+    let old = selectedRange()
+    move()
+    let new = selectedRange()
+    let end = new.upperBound != old.upperBound ? new.upperBound : new.location
+    if new != old, isAfterEmptyLineAnchor(end), end < (textStorage?.length ?? 0) || end < old.upperBound { move() }
+  }
+
+  override public func moveRight(_ sender: Any?) { passingEmptyLineAnchor { super.moveRight(sender) } }
+  override public func moveLeft(_ sender: Any?) { passingEmptyLineAnchor { super.moveLeft(sender) } }
+  override public func moveForward(_ sender: Any?) { passingEmptyLineAnchor { super.moveForward(sender) } }
+  override public func moveBackward(_ sender: Any?) { passingEmptyLineAnchor { super.moveBackward(sender) } }
+  override public func moveRightAndModifySelection(_ sender: Any?) { passingEmptyLineAnchor { super.moveRightAndModifySelection(sender) } }
+  override public func moveLeftAndModifySelection(_ sender: Any?) { passingEmptyLineAnchor { super.moveLeftAndModifySelection(sender) } }
+  override public func moveForwardAndModifySelection(_ sender: Any?) { passingEmptyLineAnchor { super.moveForwardAndModifySelection(sender) } }
+  override public func moveBackwardAndModifySelection(_ sender: Any?) { passingEmptyLineAnchor { super.moveBackwardAndModifySelection(sender) } }
 
   private func tellSelection() {
     guard !isUpdatingNativeSelection, !isEditingTextStorage else { return }
@@ -280,6 +322,45 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     if text.isEmpty { editor.dispatchCommand(type: .deleteCharacter, payload: true) } else { dispatchInsertText(text) }
     syncNativeSelectionFromLexical()
     didReplaceText()
+    checkLastWord(before: text)
+  }
+
+  /// AppKit corrects a word and turns its quotes as part of its own typing, so what Lexical types is looked at here.
+  private func checkLastWord(before typed: String) {
+    guard typed.count == 1, let end = typed.unicodeScalars.first, !CharacterSet.alphanumerics.contains(end), let text = textStorage?.string as NSString?,
+      selectedRange().length == 0
+    else { return }
+    let caret = selectedRange().location
+    var start = max(caret - typed.utf16.count, 0)
+    while start > 0, let character = Unicode.Scalar(text.character(at: start - 1)), !CharacterSet.whitespacesAndNewlines.contains(character) { start -= 1 }
+    guard start < caret else { return }
+
+    let checker = NSSpellChecker.shared, tag = spellCheckerDocumentTag, word = NSRange(location: start, length: caret - start)
+    var types: NSTextCheckingResult.CheckingType = []
+    if isAutomaticQuoteSubstitutionEnabled { types.insert(.quote) }
+    if isAutomaticDashSubstitutionEnabled { types.insert(.dash) }
+    if isAutomaticTextReplacementEnabled { types.insert(.replacement) }
+    let letters = text.rangeOfCharacter(from: .letters, options: .backwards, range: word)
+    // An apostrophe or a hyphen may be in the middle of a word.
+    let isWordOver = letters.location != NSNotFound && !"'’-".contains(typed)
+    if isAutomaticSpellingCorrectionEnabled, isWordOver {
+      let whole = NSRange(location: start, length: letters.upperBound - start)
+      if let correction = checker.correction(forWordRange: whole, in: text as String, language: checker.language(), inSpellDocumentWithTag: tag) {
+        return replaceText(in: whole, with: correction)
+      }
+    }
+    guard !types.isEmpty else { return }
+    checker.requestChecking(of: text as String, range: word, types: types.rawValue, inSpellDocumentWithTag: tag) { [weak self] _, results, _, _ in
+      DispatchQueue.main.async {
+        guard let self, !self.hasMarkedText() else { return }
+        for result in results.reversed() {
+          guard let replacement = result.replacementString, let now = self.textStorage?.string as NSString?, result.range.upperBound <= now.length,
+            now.substring(with: result.range) == text.substring(with: result.range), now.substring(with: result.range) != replacement
+          else { continue }
+          self.replaceText(in: result.range, with: replacement)
+        }
+      }
+    }
   }
 
   /// UITextView's, for the caret or what is selected.
@@ -490,6 +571,7 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     switch item.action {
     case #selector(undo): isEditable && undoManager?.canUndo ?? false
     case #selector(redo): isEditable && undoManager?.canRedo ?? false
+    case #selector(changeLayoutOrientation): false
     case #selector(paste(_:)), #selector(pasteAsPlainText): isEditable && pasteboard.availableType(from: readablePasteboardTypes) != nil
     default: super.validateUserInterfaceItem(item)
     }
