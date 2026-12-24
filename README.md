@@ -54,7 +54,9 @@ This is a **hard fork** of `facebook/lexical-ios`. It no longer tracks upstream:
 
 **Long documents (`Reconciler.swift`, `Utils.swift`, `Node.swift`, `ElementNode.swift`).** Adjoining insertions are fixed as one range, and adding or removing a child of the root marks its neighbours dirty instead of every block.
 
-**Plus:** `CodeHighlightPlugin` and `StatePersistencePlugin` additions, `LinkPlugin` adjustments, and the Swift package declaring macOS 10.15 so `LexicalHTML` can depend on SwiftSoup.
+**macOS (`Platform.swift`, `TextView+AppKit.swift`, `TextView+AppKitGeometry.swift`, `LexicalView+AppKit.swift`).** Lexical runs natively on the Mac around an `NSTextView`, on TextKit 1 as on iOS. The core and the plugins are the same code: `Platform.swift` has the names that differ, `TextView+Editor.swift` and `TextView+CaretGeometry.swift` what both text views do. On the Mac every change AppKit is about to make comes through `shouldChangeText(inRanges:replacementStrings:)`, where Lexical makes it instead, except for marked text, which AppKit handles itself. `swift test` runs the tests on the Mac.
+
+**Plus:** `CodeHighlightPlugin` and `StatePersistencePlugin` additions, `LinkPlugin` adjustments.
 
 Full file list: `git diff --stat upstream/main HEAD -- Lexical Plugins`.
 
@@ -69,7 +71,7 @@ The playground app contains the code for a rich text toolbar. While this is not 
 This playground app is very new, and many more features will come in time!
 
 ## Requirements
-Lexical iOS is written in Swift, and targets iOS 13 and above. (Note that the Playground app requires at least iOS 14, due to use of UIKit features such as UIMenu.)
+Lexical iOS is written in Swift, and targets iOS 13 and above, and macOS 14 and above with AppKit. (Note that the Playground app requires at least iOS 14, due to use of UIKit features such as UIMenu.)
 
 ## Building Lexical
 We provide a Swift package file that is sufficient to build Lexical core. Add this as a dependency of your app to use Lexical.

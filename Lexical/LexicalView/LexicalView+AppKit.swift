@@ -50,8 +50,14 @@ extension LexicalView {
       return
     }
     scrollView.frame = bounds
+    fitTextView()
+  }
+
+  /// Makes the text view as high as its text, and at least as high as this view, so that a click below the text puts the caret at
+  /// its end.
+  internal func fitTextView() {
+    guard isScrollEnabled else { return }
     let room = scrollView.contentView.bounds.size, insets = scrollView.contentInsets
-    // At least as high as the view, so that a click below the text puts the caret at its end.
     let height = max(textView.sizeThatFits(room).height, room.height - insets.top - insets.bottom)
     textView.setFrameSize(CGSize(width: room.width, height: height))
   }

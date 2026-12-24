@@ -157,12 +157,16 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
     (layoutManager as? LayoutManager)?.noteExternalGeometryChange()
   }
 
-  /// The view this is in says how high it is.
-  override public func setConstrainedFrameSize(_ desiredSize: NSSize) {
+  private var lexicalView: LexicalView? {
     var view = superview
     while let parent = view, !(parent is LexicalView) { view = parent.superview }
-    guard let view else { return super.setConstrainedFrameSize(desiredSize) }
-    view.needsLayout = true
+    return view as? LexicalView
+  }
+
+  /// The view this is in says how high it is.
+  override public func setConstrainedFrameSize(_ desiredSize: NSSize) {
+    guard let lexicalView else { return super.setConstrainedFrameSize(desiredSize) }
+    lexicalView.needsLayout = true
   }
 
   // MARK: - Caret
@@ -386,6 +390,8 @@ protocol LexicalTextViewDelegate: NSObjectProtocol {
   internal func didReplaceText() {
     showPlaceholderText()
     didChangeText()
+    // A new line has to be there to scroll to it.
+    lexicalView?.fitTextView()
     scrollRangeToVisible(selectedRange())
   }
 

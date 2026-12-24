@@ -164,6 +164,8 @@ final class AppKitTextViewTests: XCTestCase {
     lexicalView.layoutSubtreeIfNeeded()
     XCTAssertGreaterThan(view.frame.height, 400)
     XCTAssertEqual(view.visibleRect.height, 200)
+    type("\nThe last")
+    XCTAssertTrue(view.visibleRect.insetBy(dx: -1, dy: -1).contains(view.caretRect(at: view.selectedRange().location)), "the caret stays in sight")
     XCTAssertEqual(view.frame.height, view.sizeThatFits(lexicalView.bounds.size).height)
 
     lexicalView.isScrollEnabled = false
