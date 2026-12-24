@@ -37,7 +37,7 @@ final class LayoutGeometryTests: XCTestCase {
     theme: Theme = Theme(),
     width: CGFloat = 240,
     height: CGFloat = 160,
-    inset: UIEdgeInsets = .zero
+    inset: PlatformEdgeInsets = .zero
   ) -> LexicalView {
     let view = LexicalView(
       editorConfig: EditorConfig(theme: theme, plugins: []),
@@ -309,15 +309,15 @@ final class LayoutGeometryTests: XCTestCase {
     XCTAssertGreaterThan(code.rect.height, quote.rect.height)
 
     let extraRect = view.layoutManager.extraLineFragmentRect.offsetBy(
-      dx: view.textView.textContainerInset.left,
-      dy: view.textView.textContainerInset.top
+      dx: view.textContainerInsets.left,
+      dy: view.textContainerInsets.top
     )
     let convertedExtraRect = view.textView.convert(extraRect, to: view)
     XCTAssertTrue(code.rect.intersects(convertedExtraRect))
   }
 
   func testGeometryReflowsAfterWidthChangeAndConvertsInsetAndOffset() throws {
-    let inset = UIEdgeInsets(top: 13, left: 17, bottom: 0, right: 9)
+    let inset = PlatformEdgeInsets(top: 13, left: 17, bottom: 0, right: 9)
     let view = makeView(width: 320, height: 100, inset: inset)
     var key = ""
     try view.editor.update {
@@ -343,7 +343,7 @@ final class LayoutGeometryTests: XCTestCase {
     let narrow = try XCTUnwrap(view.geometry(forNodeKey: key))
     XCTAssertGreaterThan(narrow.rect.height, wide.rect.height)
 
-    view.textView.contentOffset = CGPoint(x: 0, y: 11)
+    view.scroll(to: 11)
     finishLayout(view)
     let scrolled = try XCTUnwrap(view.geometry(forNodeKey: key))
     XCTAssertEqual(scrolled.rect.minY, narrow.rect.minY - 11, accuracy: 0.5)
@@ -364,7 +364,7 @@ final class LayoutGeometryTests: XCTestCase {
     let forcedLayoutsBeforeScroll =
       view.layoutManager.forcedWholeContainerLayoutCount
 
-    view.textView.contentOffset = CGPoint(x: 0, y: 60)
+    view.scroll(to: 60)
     view.textView.setNeedsLayout()
     view.textView.layoutIfNeeded()
 
@@ -457,7 +457,7 @@ final class LayoutGeometryTests: XCTestCase {
     view.textStorage.mode = .controllerMode
     view.textStorage.addAttribute(
       .foregroundColor,
-      value: UIColor.red,
+      value: PlatformColor.red,
       range: NSRange(location: 0, length: view.textStorage.length)
     )
     view.textStorage.mode = .none

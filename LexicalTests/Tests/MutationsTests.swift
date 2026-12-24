@@ -21,7 +21,7 @@ class MutationsTests: XCTestCase {
 
     XCTAssertEqual(view.textView.text, "hello world\nParagraph 2 contains another text node\n\nThird para.")
 
-    view.textView.selectedRange = NSRange(location: 0, length: view.textView.textStorage.length)
+    view.textView.selectedRange = NSRange(location: 0, length: view.textStorage.length)
     view.textView.insertText("1")
 
     try editor.getEditorState().read {

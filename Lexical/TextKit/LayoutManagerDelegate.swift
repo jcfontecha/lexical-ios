@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 class LayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
   /// The space this delegate adds to the top of the document's first line
@@ -32,9 +36,9 @@ class LayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
       let lineHeight = AttributeUtils.coerceCGFloat(textStorage.attribute(.fixedLineHeight, at: characterRange.location, effectiveRange: nil))
     else { return nil }
 
-    var font: UIFont?
+    var font: PlatformFont?
     textStorage.enumerateAttribute(.font, in: characterRange) { value, _, _ in
-      if let value = value as? UIFont, value.pointSize > font?.pointSize ?? 0 { font = value }
+      if let value = value as? PlatformFont, value.pointSize > font?.pointSize ?? 0 { font = value }
     }
     return font.map { (lineHeight - $0.lineHeight) / 2 + $0.ascender }
   }
@@ -111,7 +115,7 @@ class LayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
     shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
     properties: UnsafePointer<NSLayoutManager.GlyphProperty>,
     characterIndexes: UnsafePointer<Int>,
-    font: UIFont,
+    font: PlatformFont,
     forGlyphRange glyphRange: NSRange
   ) -> Int {
 

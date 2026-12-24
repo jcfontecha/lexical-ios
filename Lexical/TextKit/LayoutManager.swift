@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public class LayoutManager: NSLayoutManager, @unchecked Sendable {
   internal var layoutCompletionHandler: ((NSRange?) -> Void)? {
@@ -39,7 +43,7 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
 
   override public func processEditing(
     for textStorage: NSTextStorage,
-    edited editMask: NSTextStorage.EditActions,
+    edited editMask: TextStorageEditActions,
     range newCharRange: NSRange,
     changeInLength delta: Int,
     invalidatedRange invalidatedCharRange: NSRange
@@ -56,6 +60,10 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
       changeInLength: delta,
       invalidatedRange: invalidatedCharRange
     )
+    #if !canImport(UIKit)
+    // UITextView lays its views out again after every edit.
+    if (textStorage as? TextStorage)?.placedSpaces.isEmpty == false { firstTextView?.needsLayout = true }
+    #endif
   }
 
   override public func invalidateGlyphs(
@@ -284,7 +292,7 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
   }
 
   /// Lays the views of the spaces over them, below the last line of their paragraphs.
-  internal func positionSpaces(in textView: UITextView) {
+  internal func positionSpaces(in insets: PlatformEdgeInsets) {
     guard let textStorage = textStorage as? TextStorage, let textContainer = textContainers.first else { return }
     var heightBefore: [Int: CGFloat] = [:]
     for placed in textStorage.placedSpaces {
@@ -302,8 +310,8 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
       let top = line.maxY - textStorage.spaceHeight(endingAt: end) + heightBefore[end, default: 0]
       heightBefore[end, default: 0] += placed.space.height
       let frame = CGRect(
-        x: textView.textContainerInset.left + textContainer.lineFragmentPadding,
-        y: textView.textContainerInset.top + top,
+        x: insets.left + textContainer.lineFragmentPadding,
+        y: insets.top + top,
         width: max(textContainer.size.width - 2 * textContainer.lineFragmentPadding, 0),
         height: placed.space.height)
       if view.frame != frame { view.frame = frame }
@@ -344,7 +352,7 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
       return
     }
 
-    let textContainerInset = self.editor?.frontend?.textContainerInsets ?? UIEdgeInsets.zero
+    let textContainerInset = self.editor?.frontend?.textContainerInsets ?? PlatformEdgeInsets.zero
 
     try? editor.read {
       guard let decoratorView = decoratorView(forKey: key, createIfNecessary: !shouldHideView) else {
@@ -369,10 +377,10 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
   }
 
   @available(iOS 13.0, *)
-  override public func showCGGlyphs(_ glyphs: UnsafePointer<CGGlyph>, positions: UnsafePointer<CGPoint>, count glyphCount: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any] = [:], in context: CGContext) {
+  override public func showCGGlyphs(_ glyphs: UnsafePointer<CGGlyph>, positions: UnsafePointer<CGPoint>, count glyphCount: Int, font: PlatformFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any] = [:], in context: CGContext) {
 
     // fix for links with custom colour -- UIKit has trouble with this!
-    if attributes[.link] != nil, let colorAttr = attributes[.foregroundColor] as? UIColor {
+    if attributes[.link] != nil, let colorAttr = attributes[.foregroundColor] as? PlatformColor {
       context.setFillColor(colorAttr.cgColor)
     }
 

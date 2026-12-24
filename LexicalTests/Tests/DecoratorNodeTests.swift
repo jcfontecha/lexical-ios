@@ -37,11 +37,11 @@ class TestDecoratorNode: DecoratorNode {
     Self(numTimes: numberOfTimesDecorateHasBeenCalled, key: key)
   }
 
-  override public func createView() -> UIImageView {
-    return UIImageView()
+  override public func createView() -> PlatformImageView {
+    return PlatformImageView()
   }
 
-  override public func decorate(view: UIView) {
+  override public func decorate(view: PlatformView) {
     getLatest().numberOfTimesDecorateHasBeenCalled += 1
   }
 
@@ -81,7 +81,7 @@ class DecoratorNodeTests: XCTestCase {
 
     let initialSubViewCount = viewForDecoratorSubviews.subviews.count
 
-    XCTAssertFalse(viewForDecoratorSubviews.subviews.last is UIImageView)
+    XCTAssertFalse(viewForDecoratorSubviews.subviews.last is PlatformImageView)
 
     try editor.update {
       guard let rootNode = getActiveEditorState()?.getRootNode() else {
@@ -107,7 +107,7 @@ class DecoratorNodeTests: XCTestCase {
     try editor.update {}
 
     XCTAssertEqual(viewForDecoratorSubviews.subviews.count, initialSubViewCount + 1)
-    XCTAssertTrue(viewForDecoratorSubviews.subviews.last is UIImageView)
+    XCTAssertTrue(viewForDecoratorSubviews.subviews.last is PlatformImageView)
   }
 
   func testDecorateCalledOnlyWhenDirty() throws {
@@ -168,6 +168,7 @@ class DecoratorNodeTests: XCTestCase {
     }
   }
 
+  #if canImport(UIKit)
   func testDecorateCalledWhenMountingFrontendView() throws {
     let textKitContext = LexicalReadOnlyTextKitContext(editorConfig: EditorConfig(theme: Theme(), plugins: []), featureFlags: FeatureFlags())
     let editor = textKitContext.editor
@@ -226,4 +227,5 @@ class DecoratorNodeTests: XCTestCase {
       XCTAssertEqual(decoratorNode.numberOfTimesDecorateHasBeenCalled, 1, "should have automatically called decorate when attaching text kit context")
     }
   }
+  #endif
 }

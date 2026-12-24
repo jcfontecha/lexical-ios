@@ -6,7 +6,11 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 func createPoint(key: NodeKey, offset: Int, type: SelectionType) -> Point {
   Point(key: key, offset: offset, type: type)
@@ -219,7 +223,7 @@ public func createNativeSelection(from selection: RangeSelection, editor: Editor
 
 func createNativeSelection(from selection: RangeSelection, rangeCache: [NodeKey: RangeCacheItem]) throws -> NativeSelection {
   let isBefore = try selection.anchor.isBefore(point: selection.focus)
-  var affinity: UITextStorageDirection = isBefore ? .forward : .backward
+  var affinity: TextStorageDirection = isBefore ? .forward : .backward
 
   if selection.anchor == selection.focus {
     affinity = .forward

@@ -5,6 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import MobileCoreServices
 import UIKit
 import UniformTypeIdentifiers
@@ -59,7 +60,7 @@ private struct LayoutGeometryState: Equatable {
   public var editorUndoManager: UndoManager?
   override public var undoManager: UndoManager? { editorUndoManager ?? super.undoManager }
 
-  private var placeholderLabel: UILabel
+  internal var placeholderLabel: UILabel
 
   private let useInputDelegateProxy: Bool
   private let inputDelegateProxy: InputDelegateProxy
@@ -125,7 +126,7 @@ private struct LayoutGeometryState: Equatable {
 
     placeholderLabel.frame.origin = CGPoint(x: textContainer.lineFragmentPadding * 1.5 + textContainerInset.left, y: textContainerInset.top)
     placeholderLabel.sizeToFit()
-    (layoutManager as? LayoutManager)?.positionSpaces(in: self)
+    (layoutManager as? LayoutManager)?.positionSpaces(in: textContainerInset)
 
     let geometryState = LayoutGeometryState(
       boundsSize: bounds.size,
@@ -287,53 +288,6 @@ private struct LayoutGeometryState: Equatable {
     }
   }
 
-  private func setMarkedTextInternal(_ markedText: String, selectedRange: NSRange) {
-    editor.log(.TextView, .verbose)
-    guard let textStorage = textStorage as? TextStorage else {
-      // This should never happen, we will always have a custom text storage.
-      editor.log(.TextView, .error, "Missing custom text storage")
-      super.setMarkedText(markedText, selectedRange: selectedRange)
-      return
-    }
-
-    if markedText.isEmpty, let markedRange = editor.getNativeSelection().markedRange {
-      textStorage.replaceCharacters(in: markedRange, with: "")
-      return
-    }
-
-    let markedTextOperation = MarkedTextOperation(
-      createMarkedText: true,
-      selectionRangeToReplace: editor.getNativeSelection().markedRange ?? self.selectedRange,
-      markedTextString: markedText,
-      markedTextInternalSelection: selectedRange)
-
-    let behaviourModificationMode = UpdateBehaviourModificationMode(suppressReconcilingSelection: true, suppressSanityCheck: true, markedTextOperation: markedTextOperation)
-
-    textStorage.mode = TextStorageEditingMode.controllerMode
-    defer {
-      textStorage.mode = TextStorageEditingMode.none
-    }
-    do {
-      // set composition key
-      try editor.read {
-        guard let selection = try getSelection() as? RangeSelection else {
-          editor.log(.TextView, .error, "Could not get selection in setMarkedTextInternal()")
-          throw LexicalError.invariantViolation("should have selection when starting marked text")
-        }
-
-        editor.compositionKey = selection.anchor.key
-      }
-
-      // insert text
-      try onInsertTextFromUITextView(text: markedText, editor: editor, updateMode: behaviourModificationMode)
-    } catch {
-      let language = textInputMode?.primaryLanguage
-      editor.log(.TextView, .error, "exception thrown, lang \(String(describing: language)): \(String(describing: error))")
-      unmarkTextWithoutUpdate()
-      return
-    }
-  }
-
   internal func setMarkedTextFromReconciler(_ markedText: NSAttributedString, selectedRange: NSRange) {
     editor.log(.TextView, .verbose)
     isUpdatingNativeSelection = true
@@ -352,48 +306,12 @@ private struct LayoutGeometryState: Equatable {
     isUpdatingNativeSelection = true
     super.unmarkText()
     isUpdatingNativeSelection = oldIsUpdatingNative
-    if let previousMarkedRange {
-      // find all nodes in selection. Mark dirty. Reconcile. This should correct all the attributes to be what we expect.
-      do {
-        try editor.update {
-          guard let anchor = try pointAtStringLocation(previousMarkedRange.location, searchDirection: .forward, rangeCache: editor.rangeCache),
-            let focus = try pointAtStringLocation(previousMarkedRange.location + previousMarkedRange.length, searchDirection: .forward, rangeCache: editor.rangeCache)
-          else {
-            return
-          }
-
-          let markedRangeSelection = RangeSelection(anchor: anchor, focus: focus, format: TextFormat())
-          _ = try markedRangeSelection.getNodes().map { node in
-            internallyMarkNodeAsDirty(node: node, cause: .userInitiated)
-          }
-
-          let committedSelection = RangeSelection(anchor: focus, focus: focus, format: TextFormat())
-          getActiveEditorState()?.selection = committedSelection
-          editor.compositionKey = nil
-        }
-      } catch {}
-    }
+    finishComposition(in: previousMarkedRange)
   }
 
   internal func unmarkTextWithoutUpdate() {
     editor.log(.TextView, .verbose)
     super.unmarkText()
-  }
-
-  // MARK: - Spaces
-
-  internal func setSpaces(_ spaces: [ParagraphSpace]) {
-    guard let textStorage = textStorage as? TextStorage else { return }
-    let old = textStorage.placedSpaces.map(\.space.view)
-    textStorage.setSpaces(spaces)
-    for view in old where !spaces.contains(where: { $0.view === view }) { view.removeFromSuperview() }
-    for view in spaces.map(\.view) where view.superview !== self { addSubview(view) }
-    setNeedsLayout()
-  }
-
-  /// The views in the spaces that are open.
-  internal var spaceViews: [UIView] {
-    ((textStorage as? TextStorage)?.placedSpaces ?? []).filter { $0.end != nil }.map(\.space.view)
   }
 
   /// UIKit's rects are as high as the lines, with the space below the paragraph at the ends of the selection. These are as high as
@@ -409,25 +327,11 @@ private struct LayoutGeometryState: Equatable {
       guard let first = lines.first, let last = lines.last else { return [rect] }
       // The ends, which the handles are drawn at.
       if rect.rect.width == 0 { return [SelectionRect(rect, (rect.containsEnd ? last : first).letters, inset: inset)] }
-      var parts: [ClosedRange<CGFloat>] = []
-      for line in lines {
-        if let last = parts.last, line.highlight.lowerBound <= last.upperBound {
-          parts[parts.count - 1] = last.lowerBound...max(last.upperBound, line.highlight.upperBound)
-        } else {
-          parts.append(line.highlight)
-        }
-      }
+      let parts = lines.highlights
       return parts.enumerated().map { index, part in
         SelectionRect(rect, part, inset: inset, isFirst: index == 0, isLast: index == parts.count - 1)
       }
     }
-  }
-
-  /// What the empty last line is set in. The character before it is of the paragraph above.
-  private var extraLineAttributes: [NSAttributedString.Key: Any] {
-    guard let textStorage = textStorage as? TextStorage else { return typingAttributes }
-    if let attributes = textStorage.extraLineFragmentAttributes, attributes[.font] != nil { return attributes }
-    return textStorage.length > 0 ? textStorage.attributes(at: textStorage.length - 1, effectiveRange: nil) : typingAttributes
   }
 
   /// A touch in a space is for the view there: it doesn't move the caret or select. The page can still be scrolled from it.
@@ -473,52 +377,15 @@ private struct LayoutGeometryState: Equatable {
     }
   }
 
-  internal func updateNativeSelection(from selection: RangeSelection) throws {
-    isUpdatingNativeSelection = true
-    defer { isUpdatingNativeSelection = false }
-    let nativeSelection = try createNativeSelection(from: selection, editor: editor)
-
-    if let range = nativeSelection.range {
-      nativeSelectionUpdateRecorder?(range)
-      selectedRange = range
-    }
-  }
-
   internal func resetSelectedRange() {
     selectedRange = NSRange(location: 0, length: 0)
   }
 
-  func defaultClearEditor() throws {
-    editor.resetEditor(pendingEditorState: nil)
-    editor.dispatchCommand(type: .clearEditor)
-  }
+  internal var containerInsets: UIEdgeInsets { textContainerInset }
 
-  func setPlaceholderText(_ text: String, textColor: UIColor, font: UIFont) {
-    placeholderLabel.text = text
-    placeholderLabel.textColor = textColor
-    placeholderLabel.font = font
-    self.font = font
-
-    showPlaceholderText()
-  }
-
-  func showPlaceholderText() {
-    var shouldShow = false
-    do {
-      try editor.read {
-        shouldShow = isRootTextContentEmpty(isEditorComposing: editor.isComposing(), trim: false)
-      }
-      if !shouldShow {
-        hidePlaceholderLabel()
-        return
-      }
-      try editor.read {
-        if canShowPlaceholder(isComposing: editor.isComposing()) {
-          placeholderLabel.isHidden = false
-          layoutIfNeeded()
-        }
-      }
-    } catch {}
+  internal var caretRange: NSRange {
+    get { selectedRange }
+    set { selectedRange = newValue }
   }
 
   // MARK: - Private
@@ -531,7 +398,7 @@ private struct LayoutGeometryState: Equatable {
     addSubview(placeholderLabel)
   }
 
-  fileprivate func hidePlaceholderLabel() {
+  internal func hidePlaceholderLabel() {
     placeholderLabel.isHidden = true
   }
 
@@ -597,306 +464,6 @@ private struct LayoutGeometryState: Equatable {
 
   private func typingAttributesFontLineHeight() -> CGFloat? {
     (typingAttributes[.font] as? UIFont)?.lineHeight
-  }
-
-  internal func fontMetricsCaretRect(
-    atCharacterOffset cursorLocation: Int,
-    defaultRect: CGRect,
-    usesDefaultVerticalMetrics: Bool = false
-  ) -> CGRect {
-    guard let textStorage = textStorage as? TextStorage else { return defaultRect }
-    return Self.fontMetricsCaretRect(
-      atCharacterOffset: cursorLocation,
-      defaultRect: defaultRect,
-      usesDefaultVerticalMetrics: usesDefaultVerticalMetrics,
-      textStorage: textStorage,
-      layoutManager: layoutManager,
-      textContainer: textContainer,
-      textContainerInset: textContainerInset)
-  }
-
-  private func syncNativeSelectionFromLexical() {
-    try? editor.read {
-      guard let selection = try? getSelection() as? RangeSelection else { return }
-      try? updateNativeSelection(from: selection)
-    }
-    syncTypingAttributesFromCaret()
-  }
-
-  internal func syncTypingAttributesFromCaret() {
-    guard let textStorage = textStorage as? TextStorage,
-      textStorage.length > 0
-    else {
-      return
-    }
-
-    let text = textStorage.string as NSString
-    guard let location = Self.caretAttributeLocation(for: selectedRange.location, text: text) else {
-      return
-    }
-
-    typingAttributes = textStorage.attributes(at: location, effectiveRange: nil)
-  }
-
-  private func syncLexicalSelectionFromNativeRange(_ range: NSRange) {
-    try? editor.update {
-      let nativeSelection = NativeSelection(range: range, affinity: .forward)
-      guard let editorState = getActiveEditorState() else { return }
-
-      if !(try getSelection() is RangeSelection) {
-        guard let newSelection = RangeSelection(nativeSelection: nativeSelection) else {
-          return
-        }
-        editorState.selection = newSelection
-      }
-
-      guard let selection = try getSelection() as? RangeSelection else { return }
-      try selection.applyNativeSelection(nativeSelection)
-    }
-  }
-
-  internal static func fontMetricsCaretRect(
-    atCharacterOffset cursorLocation: Int,
-    defaultRect: CGRect,
-    usesDefaultVerticalMetrics: Bool = false,
-    textStorage: NSTextStorage,
-    layoutManager: NSLayoutManager,
-    textContainer: NSTextContainer,
-    textContainerInset: UIEdgeInsets
-  ) -> CGRect {
-    guard let characterLocation = caretAttributeLocation(for: cursorLocation, text: textStorage.string as NSString),
-          let font = textStorage.attribute(.font, at: characterLocation, effectiveRange: nil) as? UIFont else {
-      return defaultRect
-    }
-
-    var rect = defaultRect
-    rect.size.height = font.lineHeight
-
-    let glyphLocation = min(characterLocation, max(textStorage.length - 1, 0))
-    guard textStorage.length > 0, glyphLocation >= 0 else {
-      return verticallyCenter(rect, in: defaultRect, minimumY: textContainerInset.top)
-    }
-
-    layoutManager.ensureLayout(for: textContainer)
-    let glyphIndex = layoutManager.glyphIndexForCharacter(at: glyphLocation)
-    guard glyphIndex < layoutManager.numberOfGlyphs else {
-      return verticallyCenter(rect, in: defaultRect, minimumY: textContainerInset.top)
-    }
-
-    // Walks every paragraph above the caret, so only when it is needed.
-    func fallbackLineMidY() -> CGFloat {
-      caretLineMidY(
-        atCharacterOffset: cursorLocation,
-        characterLocation: characterLocation,
-        textStorage: textStorage)
-    }
-    rect.origin.x = caretX(
-      atCharacterOffset: cursorLocation,
-      characterLocation: characterLocation,
-      glyphIndex: glyphIndex,
-      textStorage: textStorage,
-      layoutManager: layoutManager,
-      textContainer: textContainer,
-      textContainerInset: textContainerInset,
-      fallbackX: rect.origin.x)
-    let text = textStorage.string as NSString
-    let letters: ClosedRange<CGFloat>?
-    if cursorLocation >= textStorage.length, isLineBoundary(text.character(at: textStorage.length - 1)) {
-      let attributes = (textStorage as? TextStorage)?.extraLineFragmentAttributes ?? [:]
-      letters = layoutManager.letterHeightInExtraLine(
-        attributes: attributes[.font] != nil ? attributes : textStorage.attributes(at: characterLocation, effectiveRange: nil))
-    } else {
-      letters = layoutManager.letterHeight(at: characterLocation)
-    }
-    if let letters {
-      rect.origin.y = textContainerInset.top + letters.lowerBound
-      rect.size.height = letters.upperBound - letters.lowerBound
-    } else {
-      rect.origin.y = textContainerInset.top + max(fallbackLineMidY() - rect.height / 2, 0)
-    }
-    return rect
-  }
-
-  private static func caretLineMidY(
-    atCharacterOffset cursorLocation: Int,
-    characterLocation: Int,
-    textStorage: NSTextStorage
-  ) -> CGFloat {
-    let text = textStorage.string as NSString
-    guard text.length > 0 else { return 0 }
-
-    let targetLineStart = lineStartLocation(containing: cursorLocation, text: text)
-    var lineStart = 0
-    var y: CGFloat = 0
-
-    while lineStart < targetLineStart {
-      let lineEnd = nextLineBoundary(startingAt: lineStart, text: text)
-      y += lineAdvance(
-        atCharacterLocation: max(lineStart, min(lineEnd, text.length - 1)),
-        textStorage: textStorage)
-      lineStart = min(lineEnd + 1, text.length)
-    }
-
-    if targetLineStart > 0 {
-      let paragraphStyle = textStorage.attribute(.paragraphStyle, at: characterLocation, effectiveRange: nil) as? NSParagraphStyle
-      y += paragraphStyle?.paragraphSpacingBefore ?? 0
-    }
-
-    y += (textStorage as? TextStorage)?.spaceHeight(endingIn: 0..<targetLineStart) ?? 0
-
-    let currentLineHeight = lineHeight(
-      atCharacterLocation: characterLocation,
-      textStorage: textStorage)
-    return y + currentLineHeight / 2
-  }
-
-  private static func nextLineBoundary(startingAt startLocation: Int, text: NSString) -> Int {
-    var location = max(startLocation, 0)
-    while location < text.length {
-      if isLineBoundary(text.character(at: location)) {
-        return location
-      }
-      location += 1
-    }
-    return text.length
-  }
-
-  private static func lineAdvance(atCharacterLocation characterLocation: Int, textStorage: NSTextStorage) -> CGFloat {
-    // Vertical advance per laid-out line, matching how TextKit positions the
-    // next line fragment. TextKit places each fragment at the previous
-    // fragment's used origin + lineHeight + lineSpacing (always) + paragraphSpacing
-    // (when crossing a paragraph boundary). The previous version of this
-    // method omitted lineSpacing, so the fallback caret math disagreed with
-    // the rendered TextKit position by `lineSpacing` per intervening line.
-    // When the caret rect for an empty/anchored block switched between the
-    // TextKit usedRect path and this fallback path (e.g. as ZWSP anchors
-    // were inserted/elided between successive Enter presses), the caret
-    // appeared to jump up or down by N * lineSpacing — perceived as a
-    // glitchy cursor on Enter.
-    let paragraphStyle = textStorage.attribute(.paragraphStyle, at: characterLocation, effectiveRange: nil) as? NSParagraphStyle
-    return lineHeight(atCharacterLocation: characterLocation, textStorage: textStorage)
-      + (paragraphStyle?.lineSpacing ?? 0)
-      + (paragraphStyle?.paragraphSpacing ?? 0)
-  }
-
-  private static func lineHeight(atCharacterLocation characterLocation: Int, textStorage: NSTextStorage) -> CGFloat {
-    let font = textStorage.attribute(.font, at: characterLocation, effectiveRange: nil) as? UIFont
-    let paragraphStyle = textStorage.attribute(.paragraphStyle, at: characterLocation, effectiveRange: nil) as? NSParagraphStyle
-    return max(font?.lineHeight ?? LexicalConstants.defaultFont.lineHeight, paragraphStyle?.minimumLineHeight ?? 0)
-  }
-
-  private static func caretX(
-    atCharacterOffset cursorLocation: Int,
-    characterLocation: Int,
-    glyphIndex: Int,
-    textStorage: NSTextStorage,
-    layoutManager: NSLayoutManager,
-    textContainer: NSTextContainer,
-    textContainerInset: UIEdgeInsets,
-    fallbackX: CGFloat
-  ) -> CGFloat {
-    let text = textStorage.string as NSString
-    let paragraphStyle = textStorage.attribute(.paragraphStyle, at: characterLocation, effectiveRange: nil) as? NSParagraphStyle
-    let lineStartX = textContainerInset.left + textContainer.lineFragmentPadding + (paragraphStyle?.firstLineHeadIndent ?? 0)
-
-    if cursorLocation <= 0 {
-      return lineStartX
-    }
-
-    let targetOffset = min(max(cursorLocation, 0), textStorage.length)
-    let hardLineStart = lineStartLocation(containing: targetOffset, text: text)
-
-    // Find the start of the *visual* line containing the caret. A paragraph
-    // can wrap into multiple visual lines without any hard line-break
-    // character; if we measure the prefix from the paragraph's hard line
-    // start the caret on the second visual line is offset by the full
-    // first-line width and lands off-screen. Ask TextKit for the actual
-    // line fragment instead.
-    var visualLineStart = hardLineStart
-    if textStorage.length > 0, glyphIndex >= 0, glyphIndex < layoutManager.numberOfGlyphs {
-      var lineFragmentGlyphRange = NSRange(location: 0, length: 0)
-      _ = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineFragmentGlyphRange)
-      if lineFragmentGlyphRange.length > 0 {
-        let lineCharacterRange = layoutManager.characterRange(forGlyphRange: lineFragmentGlyphRange, actualGlyphRange: nil)
-        // The visual line start sits inside (or equal to) the hard line
-        // start, never before it.
-        visualLineStart = max(visualLineStart, lineCharacterRange.location)
-      }
-    }
-
-    // Pick the right indent: paragraphs apply `firstLineHeadIndent` to their
-    // first visual line and `headIndent` to subsequent (soft-wrapped) visual
-    // lines. Quotes and similar blocks rely on this to keep wrapped text
-    // visually indented at the same margin as the first line.
-    let isFirstVisualLine = visualLineStart <= hardLineStart
-    let lineIndent: CGFloat = isFirstVisualLine
-      ? (paragraphStyle?.firstLineHeadIndent ?? 0)
-      : (paragraphStyle?.headIndent ?? 0)
-    let visualLineLeftX = textContainerInset.left + textContainer.lineFragmentPadding + lineIndent
-
-    guard targetOffset > visualLineStart else {
-      return visualLineLeftX
-    }
-
-    let characterRange = NSRange(location: visualLineStart, length: targetOffset - visualLineStart)
-    if characterRange.length > 0 {
-      let linePrefix = textStorage.attributedSubstring(from: characterRange)
-      let measuredWidth = linePrefix.boundingRect(
-        with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
-        options: [.usesLineFragmentOrigin, .usesFontLeading],
-        context: nil
-      ).width
-      let computedX = visualLineLeftX + measuredWidth
-      if computedX.isFinite {
-        return computedX
-      }
-    }
-
-    let glyphLocation = layoutManager.location(forGlyphAt: glyphIndex)
-    let computedX = textContainerInset.left + textContainer.lineFragmentPadding + glyphLocation.x
-    if computedX.isFinite {
-      return computedX
-    }
-
-    return fallbackX <= textContainerInset.left + textContainer.lineFragmentPadding ? lineStartX : fallbackX
-  }
-
-  private static func lineStartLocation(containing cursorLocation: Int, text: NSString) -> Int {
-    guard cursorLocation > 0 else { return 0 }
-    var location = min(cursorLocation, text.length)
-    while location > 0 {
-      let previous = text.character(at: location - 1)
-      if isLineBoundary(previous) {
-        return location
-      }
-      location -= 1
-    }
-    return 0
-  }
-
-  private static func caretAttributeLocation(for cursorLocation: Int, text: NSString) -> Int? {
-    let textLength = text.length
-    guard textLength > 0 else { return nil }
-    if cursorLocation < textLength {
-      let characterLocation = max(cursorLocation, 0)
-      // At the end of a line. In an empty one the character before is of the line above.
-      if cursorLocation > 0, isLineBoundary(text.character(at: characterLocation)), !isLineBoundary(text.character(at: cursorLocation - 1)) {
-        return cursorLocation - 1
-      }
-      return characterLocation
-    }
-    return textLength - 1
-  }
-
-  private static func isLineBoundary(_ character: unichar) -> Bool {
-    character == 0x000A || character == 0x2028 || character == 0x2029
-  }
-
-  private static func verticallyCenter(_ rect: CGRect, in defaultRect: CGRect, minimumY: CGFloat) -> CGRect {
-    var rect = rect
-    rect.origin.y = defaultRect.midY - rect.height / 2
-    rect.origin.y = max(rect.origin.y, minimumY)
-    return rect
   }
 }
 
@@ -993,3 +560,4 @@ private class TextViewDelegate: NSObject, UITextViewDelegate {
     return textView.lexicalDelegate?.textView(textView, shouldInteractWith: URL, in: characterRange, interaction: interaction) ?? false
   }
 }
+#endif

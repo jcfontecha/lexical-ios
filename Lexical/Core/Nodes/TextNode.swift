@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public enum TextNodeThemeSubtype {
   public static let code = "code"
@@ -306,7 +310,7 @@ open class TextNode: Node {
         attributeDictionary.merge(themeDict) { (_, new) in new }
       } else {
         attributeDictionary[NSAttributedString.Key.fontFamily] = "Courier"
-        attributeDictionary[NSAttributedString.Key.backgroundColor] = UIColor.lightGray
+        attributeDictionary[NSAttributedString.Key.backgroundColor] = PlatformColor.lightGray
       }
     }
 
@@ -729,9 +733,9 @@ extension TextNode {
   internal static var inlineCodeBackgroundDrawing: CustomDrawingHandler {
     get {
       return { attributeKey, attributeValue, layoutManager, attributeRunCharacterRange, granularityExpandedCharacterRange, glyphRange, rect, firstLineFragment in
-        guard let attributeValue = attributeValue as? UIColor else { return }
+        guard let attributeValue = attributeValue as? PlatformColor else { return }
         attributeValue.setFill()
-        UIRectFill(rect)
+        rect.fillWithCurrentColor()
       }
     }
   }

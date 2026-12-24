@@ -5,6 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import XCTest
 
 @testable import Lexical
@@ -63,3 +64,4 @@ class InlineImageTests: XCTestCase {
     }
   }
 }
+#endif

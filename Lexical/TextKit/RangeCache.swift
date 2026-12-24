@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /* The range cache is used when updating the NSTextStorage following a change to Lexical's
  * data model. In order to do the update with nuance, changing only the bits of the string
@@ -41,7 +45,7 @@ struct RangeCacheItem {
  * example, if the location sits between two consecutive Text nodes, the Point could either be at the end of the
  * first Text node, or at the start of the second Text node.
  */
-internal func pointAtStringLocation(_ location: Int, searchDirection: UITextStorageDirection, rangeCache: [NodeKey: RangeCacheItem]) throws -> Point? {
+internal func pointAtStringLocation(_ location: Int, searchDirection: TextStorageDirection, rangeCache: [NodeKey: RangeCacheItem]) throws -> Point? {
   do {
     let searchResult = try evaluateNode(kRootNodeKey, stringLocation: location, searchDirection: searchDirection, rangeCache: rangeCache)
     guard let searchResult, let offset = searchResult.offset else {
@@ -61,7 +65,7 @@ internal func pointAtStringLocation(_ location: Int, searchDirection: UITextStor
   }
 }
 
-private func evaluateNode(_ nodeKey: NodeKey, stringLocation: Int, searchDirection: UITextStorageDirection, rangeCache: [NodeKey: RangeCacheItem]) throws -> RangeCacheSearchResult? {
+private func evaluateNode(_ nodeKey: NodeKey, stringLocation: Int, searchDirection: TextStorageDirection, rangeCache: [NodeKey: RangeCacheItem]) throws -> RangeCacheSearchResult? {
   guard let rangeCacheItem = rangeCache[nodeKey], let node = getNodeByKey(key: nodeKey) else {
     throw LexicalError.rangeCacheSearch("Couldn't find node or range cache item for key \(nodeKey)")
   }

@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Where letters stand in their lines, from the ascender to the descender of their font.
 ///
@@ -18,7 +22,7 @@ extension NSLayoutManager {
     guard let textStorage, characterLocation >= 0, characterLocation < textStorage.length else { return nil }
     let attributes = textStorage.attributes(at: characterLocation, effectiveRange: nil)
     let glyph = glyphIndexForCharacter(at: characterLocation)
-    guard glyph < numberOfGlyphs, let font = attributes[.font] as? UIFont else { return nil }
+    guard glyph < numberOfGlyphs, let font = attributes[.font] as? PlatformFont else { return nil }
     var line = NSRange()
     let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: &line)
     guard !used.isEmpty else { return nil }
@@ -39,7 +43,7 @@ extension NSLayoutManager {
 
   /// Where the first letter would stand.
   private static func letterHeight(inEmptyLineFrom top: CGFloat, attributes: [NSAttributedString.Key: Any]) -> ClosedRange<CGFloat>? {
-    guard let font = attributes[.font] as? UIFont else { return nil }
+    guard let font = attributes[.font] as? PlatformFont else { return nil }
     if let lineHeight = AttributeUtils.coerceCGFloat(attributes[.fixedLineHeight]) {
       return letterHeight(of: font, from: top + (lineHeight - font.lineHeight) / 2)
     }
@@ -47,7 +51,7 @@ extension NSLayoutManager {
     return letterHeight(of: font, from: top + max(lineHeight - font.lineHeight, 0))
   }
 
-  private static func letterHeight(of font: UIFont, from top: CGFloat) -> ClosedRange<CGFloat> { top...(top + font.lineHeight) }
+  private static func letterHeight(of font: PlatformFont, from top: CGFloat) -> ClosedRange<CGFloat> { top...(top + font.lineHeight) }
 
   /// The lines with selected characters whose letters are in a rect, and how much of each a highlight covers: the letters, and
   /// between lines that follow on each other also what is between them. The space around a paragraph is left out.
@@ -95,4 +99,17 @@ extension NSLayoutManager {
 internal struct SelectedLine {
   let letters: ClosedRange<CGFloat>
   var highlight: ClosedRange<CGFloat>
+}
+
+extension [SelectedLine] {
+  /// From where to where they are highlighted, with lines that follow on each other as one.
+  internal var highlights: [ClosedRange<CGFloat>] {
+    reduce(into: []) { parts, line in
+      if let last = parts.last, line.highlight.lowerBound <= last.upperBound {
+        parts[parts.count - 1] = last.lowerBound...Swift.max(last.upperBound, line.highlight.upperBound)
+      } else {
+        parts.append(line.highlight)
+      }
+    }
+  }
 }

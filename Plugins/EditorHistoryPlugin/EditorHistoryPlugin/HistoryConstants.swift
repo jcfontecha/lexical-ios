@@ -7,7 +7,11 @@
 
 import Foundation
 import Lexical
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public extension CommandType {
   static let undo = CommandType(rawValue: "undo")

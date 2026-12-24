@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 internal class LexicalReadOnlySizeCache {
 
@@ -22,7 +26,7 @@ internal class LexicalReadOnlySizeCache {
   var customTruncationAttributes: [NSAttributedString.Key: Any] = [:]
   var truncationStringMode: TruncationStringMode = .noTruncation // this is the computed truncation mode, not the desired mode
   var extraHeightForTruncationLine: CGFloat = 0 // iff truncationStringMode is displayedUnderLastLine, this is the height needed to add to the main height.
-  var cachedTextContainerInsets: UIEdgeInsets = .zero
+  var cachedTextContainerInsets: PlatformEdgeInsets = .zero
   var glyphRangeForLastLineFragmentBeforeTruncation: NSRange?
   var glyphRangeForLastLineFragmentAfterTruncation: NSRange?
   var characterRangeForLastLineFragmentBeforeTruncation: NSRange?
@@ -65,6 +69,7 @@ internal class LexicalReadOnlySizeCache {
   }
 }
 
+#if canImport(UIKit)
 @objc public class LexicalReadOnlyTextKitContext: NSObject, Frontend {
   @objc public let layoutManager: LayoutManager
   public let textStorage: TextStorage
@@ -306,3 +311,4 @@ internal class LexicalReadOnlySizeCache {
     context.restoreGState()
   }
 }
+#endif

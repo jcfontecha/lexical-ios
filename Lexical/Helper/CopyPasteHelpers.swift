@@ -6,10 +6,15 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import MobileCoreServices
 import UIKit
+#else
+import AppKit
+#endif
 import UniformTypeIdentifiers
 
+#if canImport(UIKit)
 internal func setPasteboard(selection: BaseSelection, pasteboard: UIPasteboard) throws {
   guard let editor = getActiveEditor() else {
     throw LexicalError.invariantViolation("Could not get editor")
@@ -133,6 +138,39 @@ internal func insertDataTransferForRichText(selection: RangeSelection, pasteboar
   }
 }
 
+#else
+internal func setPasteboard(selection: BaseSelection, pasteboard: NSPasteboard) throws {
+  guard let editor = getActiveEditor() else {
+    throw LexicalError.invariantViolation("Could not get editor")
+  }
+  let nodes = try JSONEncoder().encode(generateArrayFromSelectedNodes(editor: editor, selection: selection).nodes)
+
+  pasteboard.clearContents()
+  pasteboard.setData(nodes, forType: .lexicalNodes)
+  if let textStorage = editor.textStorage, let range = editor.getNativeSelection().range, range.length > 0 {
+    let text = textStorage.attributedSubstring(from: range)
+    pasteboard.setData(text.rtf(from: NSRange(location: 0, length: text.length)), forType: .rtf)
+    pasteboard.setString(text.string, forType: .string)
+  }
+}
+
+internal func insertDataTransferForRichText(selection: RangeSelection, pasteboard: NSPasteboard) throws {
+  if let data = pasteboard.data(forType: .lexicalNodes) {
+    let deserializedNodes = try JSONDecoder().decode(SerializedNodeArray.self, from: data)
+    guard let editor = getActiveEditor() else { return }
+    try insertGeneratedNodes(editor: editor, nodes: deserializedNodes.nodeArray, selection: selection)
+  } else if let data = pasteboard.data(forType: .rtf), let text = NSAttributedString(rtf: data, documentAttributes: nil) {
+    try insertRTF(selection: selection, attributedString: text)
+  } else if let text = pasteboard.string(forType: .string) ?? pasteboard.string(forType: .URL) {
+    try insertPlainText(selection: selection, text: text)
+  }
+}
+
+extension NSPasteboard.PasteboardType {
+  static let lexicalNodes = NSPasteboard.PasteboardType(LexicalConstants.pasteboardIdentifier)
+}
+#endif
+
 internal func insertPlainText(selection: RangeSelection, text: String) throws {
   var stringArray: [String] = []
   let range = text.startIndex..<text.endIndex
@@ -178,13 +216,13 @@ internal func insertRTF(selection: RangeSelection, attributedString: NSAttribute
       let text = paragraph.attributedSubstring(from: attribute.range).string
       let textNode = createTextNode(text: text)
 
-      if (attribute.attributes.first(where: { $0.key == .font })?.value as? UIFont)?
+      if (attribute.attributes.first(where: { $0.key == .font })?.value as? PlatformFont)?
         .fontDescriptor.symbolicTraits.contains(.traitBold) ?? false
       {
         textNode.format.bold = true
       }
 
-      if (attribute.attributes.first(where: { $0.key == .font })?.value as? UIFont)?
+      if (attribute.attributes.first(where: { $0.key == .font })?.value as? PlatformFont)?
         .fontDescriptor.symbolicTraits.contains(.traitItalic) ?? false
       {
         textNode.format.italic = true

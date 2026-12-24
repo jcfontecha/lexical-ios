@@ -41,7 +41,9 @@ class TextViewTests: XCTestCase {
     }
     XCTAssertEqual(range.location, 1, "Fetched native selection range should be 1")
     XCTAssertEqual(range.length, 4, "Fetched native selection length should be 4")
+    #if canImport(UIKit)
     XCTAssertNotNil(selection.opaqueRange)
+    #endif
   }
 
   func testMoveNativeSelection() throws {
@@ -177,20 +179,26 @@ class TextViewTests: XCTestCase {
     }
 
     let sampler = TextStorageLayoutSelectionSampler(textView: textView)
-    let previousLayoutDelegate = textView.layoutManager.delegate
-    textView.layoutManager.delegate = sampler
+    let previousLayoutDelegate = view.layoutManager.delegate
+    view.layoutManager.delegate = sampler
 
     textView.insertText("\n")
     let finalSelectedRange = textView.selectedRange
     textView.nativeSelectionUpdateRecorder = nil
-    textView.layoutManager.delegate = previousLayoutDelegate
+    view.layoutManager.delegate = previousLayoutDelegate
 
     XCTAssertEqual(textView.text, "Hello world\n")
     XCTAssertEqual(finalSelectedRange, NSRange(location: 12, length: 0))
     XCTAssertEqual(publishedRanges.last, finalSelectedRange)
     XCTAssertFalse(sampler.samples.isEmpty, "Expected layout-time selection samples")
+    #if canImport(UIKit)
+    let expected = [initialSelectedRange]
+    #else
+    // AppKit moves the selection along with the text as it changes.
+    let expected = [initialSelectedRange, finalSelectedRange]
+    #endif
     XCTAssertTrue(
-      sampler.samples.allSatisfy { !$0.textContainsNewLine || $0.selectedRange == initialSelectedRange },
+      sampler.samples.allSatisfy { !$0.textContainsNewLine || expected.contains($0.selectedRange) },
       "Text storage should not publish native selection while editing: \(sampler.samples)"
     )
   }
@@ -247,6 +255,7 @@ class TextViewTests: XCTestCase {
     )
   }
 
+  #if canImport(UIKit)
   func testCaretRectUsesPendingNativeSelectionDuringTextStorageReconcile() throws {
     let view = LexicalView(editorConfig: EditorConfig(theme: Theme(), plugins: []), featureFlags: FeatureFlags())
     view.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
@@ -329,6 +338,7 @@ class TextViewTests: XCTestCase {
     XCTAssertEqual(stalePositionCaret.minX, currentCaret.minX, accuracy: 0.5)
     XCTAssertEqual(stalePositionCaret.midY, currentCaret.midY, accuracy: 0.5)
   }
+  #endif
 
   func testDeleteBackwardDeletesNativeSelectedRangeInSingleTextNode() throws {
     let view = LexicalView(editorConfig: EditorConfig(theme: Theme(), plugins: []), featureFlags: FeatureFlags())
@@ -594,7 +604,7 @@ class TextViewTests: XCTestCase {
     let textView = view.textView
     textView.setPlaceholderText("Enter Text", textColor: .lightGray, font: .systemFont(ofSize: 8))
 
-    if let label = textView.subviews.first(where: { $0 is UILabel }) as? UILabel {
+    if let label = textView.subviews.first(where: { $0 is LexicalPlaceholderLabel }) as? LexicalPlaceholderLabel {
       XCTAssertTrue(!label.isHidden)
     }
   }
@@ -607,7 +617,7 @@ class TextViewTests: XCTestCase {
     textView.insertText("hello")
     textView.showPlaceholderText()
 
-    if let label = textView.subviews.first(where: { $0 is UILabel }) as? UILabel {
+    if let label = textView.subviews.first(where: { $0 is LexicalPlaceholderLabel }) as? LexicalPlaceholderLabel {
       XCTAssertTrue(label.isHidden, "\(label)")
     }
   }
@@ -619,14 +629,14 @@ class TextViewTests: XCTestCase {
 
     textView.insertText("H")
     textView.showPlaceholderText()
-    if let label = textView.subviews.first(where: { $0 is UILabel }) as? UILabel {
+    if let label = textView.subviews.first(where: { $0 is LexicalPlaceholderLabel }) as? LexicalPlaceholderLabel {
       XCTAssertTrue(label.isHidden)
     }
 
     try textView.editor.update {
       try onDeleteBackwardsFromUITextView(editor: textView.editor)
     }
-    if let label = textView.subviews.first(where: { $0 is UILabel }) as? UILabel {
+    if let label = textView.subviews.first(where: { $0 is LexicalPlaceholderLabel }) as? LexicalPlaceholderLabel {
       XCTAssertTrue(!label.isHidden)
     }
   }
@@ -634,7 +644,7 @@ class TextViewTests: XCTestCase {
   func testShowPlaceholderTreatsZeroWidthTextAnchorAsEmpty() throws {
     let view = LexicalView(editorConfig: EditorConfig(theme: Theme(), plugins: []), featureFlags: FeatureFlags())
     let textView = view.textView
-    let placeholderFont = UIFont.boldSystemFont(ofSize: 24)
+    let placeholderFont = PlatformFont.boldSystemFont(ofSize: 24)
     textView.setPlaceholderText("Aa", textColor: .lightGray, font: placeholderFont)
 
     try textView.editor.update {
@@ -655,16 +665,16 @@ class TextViewTests: XCTestCase {
 
     textView.showPlaceholderText()
 
-    if let label = textView.subviews.first(where: { $0 is UILabel }) as? UILabel {
+    if let label = textView.subviews.first(where: { $0 is LexicalPlaceholderLabel }) as? LexicalPlaceholderLabel {
       XCTAssertFalse(label.isHidden)
-      XCTAssertEqual(label.font.pointSize, placeholderFont.pointSize, accuracy: 0.5)
+      XCTAssertEqual(label.font?.pointSize ?? 0, placeholderFont.pointSize, accuracy: 0.5)
     } else {
       XCTFail("Missing placeholder label")
     }
   }
 
   func testMeasuredCaretHeightUsesFontLineHeightInsteadOfParagraphSpacing() throws {
-    let font = UIFont.systemFont(ofSize: 18)
+    let font = PlatformFont.systemFont(ofSize: 18)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.lineSpacing = 18
     paragraphStyle.paragraphSpacing = 32
@@ -684,8 +694,8 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretTracksFontSizeAcrossHeaderAndBodyRows() throws {
-    let headerFont = UIFont.boldSystemFont(ofSize: 30)
-    let bodyFont = UIFont.systemFont(ofSize: 16)
+    let headerFont = PlatformFont.boldSystemFont(ofSize: 30)
+    let bodyFont = PlatformFont.systemFont(ofSize: 16)
     let headerStyle = NSMutableParagraphStyle()
     headerStyle.paragraphSpacing = 36
     let bodyStyle = NSMutableParagraphStyle()
@@ -713,8 +723,8 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretAtHeadingLineEndUsesPreviousVisibleCharacterFont() throws {
-    let headingFont = UIFont.boldSystemFont(ofSize: 34)
-    let bodyFont = UIFont.systemFont(ofSize: 18)
+    let headingFont = PlatformFont.boldSystemFont(ofSize: 34)
+    let bodyFont = PlatformFont.systemFont(ofSize: 18)
     let headingStyle = NSMutableParagraphStyle()
     headingStyle.paragraphSpacing = 34
     let bodyStyle = NSMutableParagraphStyle()
@@ -744,7 +754,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretAtEndUsesPreviousCharacterFont() throws {
-    let font = UIFont.systemFont(ofSize: 22)
+    let font = PlatformFont.systemFont(ofSize: 22)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.paragraphSpacing = 40
     let layout = measuredCaretTestLayout(for: NSAttributedString(
@@ -760,7 +770,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretAtDocumentEndUsesGlyphLinePositionWhenTextDoesNotEndInLineBoundary() throws {
-    let font = UIFont.boldSystemFont(ofSize: 34)
+    let font = PlatformFont.boldSystemFont(ofSize: 34)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.paragraphSpacing = 44
     let layout = measuredCaretTestLayout(for: NSAttributedString(
@@ -780,7 +790,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretAfterTrailingLineBoundaryUsesLogicalNextLinePosition() throws {
-    let font = UIFont.systemFont(ofSize: 18)
+    let font = PlatformFont.systemFont(ofSize: 18)
     let layout = measuredCaretTestLayout(for: NSAttributedString(
       string: "Body\n",
       attributes: [.font: font]))
@@ -793,8 +803,17 @@ class TextViewTests: XCTestCase {
     XCTAssertNotEqual(measuredRect.midY, extraLineDefaultRect.midY, accuracy: 0.5)
   }
 
+  /// AppKit makes the height of a line a whole number of points, and UIKit doesn't.
+  private var lineAccuracy: CGFloat {
+    #if canImport(UIKit)
+    0.1
+    #else
+    1
+    #endif
+  }
+
   func testMeasuredCaretDoesNotInheritSubtleDefaultVerticalOffset() throws {
-    let font = UIFont.systemFont(ofSize: 18)
+    let font = PlatformFont.systemFont(ofSize: 18)
     let layout = measuredCaretTestLayout(for: NSAttributedString(
       string: "Body\n",
       attributes: [.font: font]))
@@ -811,12 +830,12 @@ class TextViewTests: XCTestCase {
       textContainerInset: .zero)
 
     XCTAssertEqual(measuredRect.height, font.lineHeight, accuracy: 0.5)
-    XCTAssertEqual(measuredRect.midY, expectedMidY, accuracy: 0.1)
+    XCTAssertEqual(measuredRect.midY, expectedMidY, accuracy: lineAccuracy)
   }
 
   func testMeasuredCaretOnEmptySecondLineUsesTextInsetAndParagraphIndent() throws {
-    let headingFont = UIFont.boldSystemFont(ofSize: 30)
-    let bodyFont = UIFont.systemFont(ofSize: 18)
+    let headingFont = PlatformFont.boldSystemFont(ofSize: 30)
+    let bodyFont = PlatformFont.systemFont(ofSize: 18)
     let headingStyle = NSMutableParagraphStyle()
     let indentedEmptyLineStyle = NSMutableParagraphStyle()
     indentedEmptyLineStyle.firstLineHeadIndent = 40
@@ -845,7 +864,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretOnContentSecondLineUsesLinePrefixWidth() throws {
-    let headingFont = UIFont.boldSystemFont(ofSize: 30)
+    let headingFont = PlatformFont.boldSystemFont(ofSize: 30)
     let text = NSMutableAttributedString(
       string: "Title\nHeading content",
       attributes: [.font: headingFont])
@@ -866,7 +885,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretRecoversSecondLineYWhenTextKitReturnsEmptyFragments() throws {
-    let headingFont = UIFont.boldSystemFont(ofSize: 30)
+    let headingFont = PlatformFont.boldSystemFont(ofSize: 30)
     let paragraphStyle = NSMutableParagraphStyle()
     paragraphStyle.paragraphSpacing = 6
     let text = NSMutableAttributedString(
@@ -886,7 +905,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretFallbackIncludesCurrentParagraphSpacingBefore() throws {
-    let headingFont = UIFont.boldSystemFont(ofSize: 30)
+    let headingFont = PlatformFont.boldSystemFont(ofSize: 30)
     let firstLineStyle = NSMutableParagraphStyle()
     firstLineStyle.paragraphSpacing = 6
     let embeddedHeadingStyle = NSMutableParagraphStyle()
@@ -918,7 +937,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretOnFirstLineCentresOnGlyphsBelowSpacingBefore() throws {
-    let font = UIFont.boldSystemFont(ofSize: 30)
+    let font = PlatformFont.boldSystemFont(ofSize: 30)
     let style = NSMutableParagraphStyle()
     style.paragraphSpacingBefore = 12
     let layout = measuredCaretTestLayout(for: NSAttributedString(
@@ -944,7 +963,7 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretStandsOnTheLettersInAMinimumLineHeight() throws {
-    let font = UIFont.systemFont(ofSize: 20)
+    let font = PlatformFont.systemFont(ofSize: 20)
     let style = NSMutableParagraphStyle()
     style.minimumLineHeight = 40
     let layout = measuredCaretTestLayout(for: NSAttributedString(string: "Body\n", attributes: [.font: font, .paragraphStyle: style]))
@@ -958,19 +977,19 @@ class TextViewTests: XCTestCase {
   }
 
   func testMeasuredCaretInAnEmptyLineBetweenTwoOthersIsInThatLine() throws {
-    let font = UIFont.systemFont(ofSize: 20)
+    let font = PlatformFont.systemFont(ofSize: 20)
     let layout = measuredCaretTestLayout(for: NSAttributedString(string: "one\n\ntwo", attributes: [.font: font]))
     let stale = CGRect(x: 0, y: 0, width: 2, height: 40)
     let tops = [3, 4, 5].map { measuredCaretRect(layout: layout, offset: $0, defaultRect: stale).minY }
-    XCTAssertEqual(tops[1] - tops[0], font.lineHeight, accuracy: 0.5)
-    XCTAssertEqual(tops[2] - tops[1], font.lineHeight, accuracy: 0.5)
+    XCTAssertEqual(tops[1] - tops[0], font.lineHeight, accuracy: lineAccuracy)
+    XCTAssertEqual(tops[2] - tops[1], font.lineHeight, accuracy: lineAccuracy)
   }
 
   // MARK: - Selection
 
   /// Lines of 30 with letters of 20 in their middle, and 14 below every paragraph.
-  private func selectionTestView(_ paragraphs: [String]) throws -> (view: LexicalView, font: UIFont) {
-    let font = UIFont.systemFont(ofSize: 20)
+  private func selectionTestView(_ paragraphs: [String]) throws -> (view: LexicalView, font: PlatformFont) {
+    let font = PlatformFont.systemFont(ofSize: 20)
     let theme = Theme()
     theme.paragraph = [.font: font, .fixedLineHeight: CGFloat(30), .paragraphSpacing: CGFloat(14)]
     let view = LexicalView(editorConfig: EditorConfig(theme: theme, plugins: []), featureFlags: FeatureFlags())
@@ -988,20 +1007,13 @@ class TextViewTests: XCTestCase {
     return (view, font)
   }
 
-  private func selectionRects(_ view: LexicalView, _ range: NSRange) throws -> [UITextSelectionRect] {
-    let start = try XCTUnwrap(view.textView.position(from: view.textView.beginningOfDocument, offset: range.location))
-    let end = try XCTUnwrap(view.textView.position(from: start, offset: range.length))
-    return view.textView.selectionRects(for: try XCTUnwrap(view.textView.textRange(from: start, to: end)))
-  }
-
   func testTheEndsAndTheHighlightOfAWordAreAsHighAsItsLetters() throws {
     let (view, font) = try selectionTestView(["one", "two"])
-    let inset = view.textView.textContainerInset.top + (30 - font.lineHeight) / 2
+    let inset = view.topInset + (30 - font.lineHeight) / 2
     for (range, top) in [(NSRange(location: 0, length: 3), inset), (NSRange(location: 4, length: 3), inset + 44)] {
-      let rects = try selectionRects(view, range)
-      XCTAssertTrue(rects.contains(where: \.containsStart))
-      XCTAssertTrue(rects.contains(where: \.containsEnd))
-      for rect in rects.map(\.rect) {
+      let rects = try view.highlight(of: range)
+      XCTAssertFalse(rects.isEmpty)
+      for rect in rects {
         XCTAssertEqual(rect.minY, top, accuracy: 0.5)
         XCTAssertEqual(rect.maxY, top + font.lineHeight, accuracy: 0.5)
       }
@@ -1013,8 +1025,8 @@ class TextViewTests: XCTestCase {
       let (view, font) = try selectionTestView(paragraphs)
       let line = try XCTUnwrap(paragraphs.firstIndex(of: "")), textView = view.textView
       textView.selectedRange = NSRange(location: line == 0 ? 0 : 4, length: 0)
-      let caret = textView.caretRect(for: try XCTUnwrap(textView.selectedTextRange).start)
-      XCTAssertEqual(caret.minY, textView.textContainerInset.top + CGFloat(line) * 44 + (30 - font.lineHeight) / 2, accuracy: 0.5, "\(paragraphs)")
+      let caret = try view.caretRect(at: textView.selectedRange.location)
+      XCTAssertEqual(caret.minY, view.topInset + CGFloat(line) * 44 + (30 - font.lineHeight) / 2, accuracy: 0.5, "\(paragraphs)")
       XCTAssertEqual(caret.height, font.lineHeight, accuracy: 0.5, "\(paragraphs)")
     }
   }
@@ -1022,12 +1034,12 @@ class TextViewTests: XCTestCase {
   func testAHighlightFillsTheLinesOfAParagraphButNotTheSpaceBelowIt() throws {
     let long = String(repeating: "many words ", count: 9) + "last"
     let (view, font) = try selectionTestView([long, "", "two"])
-    let inset = view.textView.textContainerInset.top, extra = (30 - font.lineHeight) / 2
+    let inset = view.topInset, extra = (30 - font.lineHeight) / 2
     let paragraph = view.layoutManager.lineFragmentRect(
       forGlyphAt: view.layoutManager.glyphIndexForCharacter(at: long.utf16.count - 1), effectiveRange: nil).minY + 30
     XCTAssertGreaterThan(paragraph, 60)
 
-    let rects = try selectionRects(view, NSRange(location: 0, length: view.text.utf16.count)).map(\.rect).filter { $0.width > 0 }
+    let rects = try view.highlight(of: NSRange(location: 0, length: view.text.utf16.count)).filter { $0.width > 0 }
     /// How much of a stretch from the top is highlighted.
     func covered(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
       let points = stride(from: from + 0.25, to: to, by: 0.5)
@@ -1177,10 +1189,10 @@ private final class TextStorageLayoutSelectionSampler: NSObject, NSLayoutManager
     }
   }
 
-  private weak var textView: UITextView?
+  private weak var textView: LexicalTextView?
   private(set) var samples: [Sample] = []
 
-  init(textView: UITextView) {
+  init(textView: LexicalTextView) {
     self.textView = textView
   }
 

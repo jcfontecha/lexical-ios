@@ -5,7 +5,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public class QuoteNode: ElementNode {
   override public init() {
@@ -59,24 +63,24 @@ public class QuoteNode: ElementNode {
 }
 
 @objc public class QuoteCustomDrawingAttributes: NSObject {
-  public init(barColor: UIColor, barWidth: CGFloat, rounded: Bool, barInsets: UIEdgeInsets) {
+  public init(barColor: PlatformColor, barWidth: CGFloat, rounded: Bool, barInsets: PlatformEdgeInsets) {
     self.barColor = barColor
     self.barWidth = barWidth
     self.rounded = rounded
     self.barInsets = barInsets
   }
 
-  let barColor: UIColor
+  let barColor: PlatformColor
   let barWidth: CGFloat
   let rounded: Bool
-  let barInsets: UIEdgeInsets
+  let barInsets: PlatformEdgeInsets
 
   override public func isEqual(_ object: Any?) -> Bool {
     let lhs = self
     guard let rhs = object as? QuoteCustomDrawingAttributes else {
       return false
     }
-    return lhs.barColor == rhs.barColor && lhs.barWidth == rhs.barWidth && lhs.rounded == rhs.rounded && lhs.barInsets == rhs.barInsets
+    return lhs.barColor == rhs.barColor && lhs.barWidth == rhs.barWidth && lhs.rounded == rhs.rounded && lhs.barInsets.isSame(as: rhs.barInsets)
   }
 }
 
@@ -98,10 +102,10 @@ extension QuoteNode {
         attributeValue.barColor.setFill()
 
         if attributeValue.rounded {
-          let bezierPath = UIBezierPath(roundedRect: barRect, cornerRadius: attributeValue.barWidth / 2)
+          let bezierPath = PlatformBezierPath(roundedRect: barRect, cornerRadius: attributeValue.barWidth / 2)
           bezierPath.fill()
         } else {
-          UIRectFill(barRect)
+          barRect.fillWithCurrentColor()
         }
       }
     }

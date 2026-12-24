@@ -328,14 +328,14 @@ class ReconcilerTests: XCTestCase {
     XCTAssertEqual(view.textView.text, "Hello\nworld\nagain")
 
     // get paragraph style at start of the last paragraph
-    let paraStyle = view.textView.textStorage.attribute(.paragraphStyle, at: 12, effectiveRange: nil) as? NSParagraphStyle
+    let paraStyle = view.textStorage.attribute(.paragraphStyle, at: 12, effectiveRange: nil) as? NSParagraphStyle
 
     // insert a new character at end of the code node
     view.textView.selectedRange = NSRange(location: 11, length: 0)
     view.textView.insertText("x")
 
     // get paragraph style at start of the last paragraph again
-    let paraStyle2 = view.textView.textStorage.attribute(.paragraphStyle, at: 13, effectiveRange: nil) as? NSParagraphStyle
+    let paraStyle2 = view.textStorage.attribute(.paragraphStyle, at: 13, effectiveRange: nil) as? NSParagraphStyle
 
     XCTAssertEqual(paraStyle, paraStyle2, "Expected two equal paragraph styles when editing previous Code node")
   }

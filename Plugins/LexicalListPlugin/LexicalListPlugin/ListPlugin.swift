@@ -7,7 +7,11 @@
 
 import Foundation
 import Lexical
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 extension CommandType {
   public static let insertUnorderedList = CommandType(rawValue: "insertUnorderedList")
@@ -78,10 +82,10 @@ open class ListPlugin: Plugin {
         attributes.removeValue(forKey: .strikethroughStyle)
         
         if attributeValue.listItemCharacter == "•", let diameter = attributes[.bulletDiameter] as? CGFloat {
-          let font = attributes[.font] as? UIFont
+          let font = attributes[.font] as? PlatformFont
           let lineHeight = (attributes[.fixedLineHeight] as? CGFloat) ?? font?.lineHeight ?? firstLineFragment.height
-          (attributes[.foregroundColor] as? UIColor ?? .label).setFill()
-          UIBezierPath(
+          (attributes[.foregroundColor] as? PlatformColor ?? .platformLabel).setFill()
+          PlatformBezierPath(
             ovalIn: CGRect(
               x: firstLineFragment.minX + attributeValue.characterIndentationPixels,
               y: firstLineFragment.minY + spacingBefore + (lineHeight - diameter) / 2,
@@ -95,22 +99,21 @@ open class ListPlugin: Plugin {
         var verticalOffset: CGFloat = 0.0
         if attributeValue.listItemCharacter == "•" {
           // Make bullet font larger than the text font using configurable values
-          if let currentFont = attributes[.font] as? UIFont {
+          if let currentFont = attributes[.font] as? PlatformFont {
             let sizeIncrease = (attributes[.bulletSizeIncrease] as? CGFloat) ?? 3.0
-            let weightRawValue = (attributes[.bulletWeight] as? CGFloat) ?? UIFont.Weight.medium.rawValue
-            let weight = UIFont.Weight(rawValue: weightRawValue)
-            attributes[.font] = UIFont.systemFont(ofSize: currentFont.pointSize + sizeIncrease, weight: weight)
+            let weightRawValue = (attributes[.bulletWeight] as? CGFloat) ?? PlatformFont.Weight.medium.rawValue
+            let weight = PlatformFont.Weight(rawValue: weightRawValue)
+            attributes[.font] = PlatformFont.systemFont(ofSize: currentFont.pointSize + sizeIncrease, weight: weight)
           }
           
           // Apply vertical offset to compensate for larger bullet font
           verticalOffset = (attributes[.bulletVerticalOffset] as? CGFloat) ?? 0.0
         }
-        let bulletDrawRect = firstLineFragment.inset(by: UIEdgeInsets(
-          top: spacingBefore + verticalOffset, 
-          left: attributeValue.characterIndentationPixels, 
-          bottom: 0, 
-          right: 0
-        ))
+        let bulletDrawRect = CGRect(
+          x: firstLineFragment.minX + attributeValue.characterIndentationPixels,
+          y: firstLineFragment.minY + spacingBefore + verticalOffset,
+          width: firstLineFragment.width - attributeValue.characterIndentationPixels,
+          height: firstLineFragment.height - spacingBefore - verticalOffset)
 
         attributeValue.listItemCharacter.draw(in: bulletDrawRect, withAttributes: attributes)
       }

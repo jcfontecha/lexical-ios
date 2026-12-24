@@ -6,7 +6,11 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 public func getNodeByKey<N: Node>(key: NodeKey) -> N? {
   guard let editorState = getActiveEditorState(), let node = editorState.nodeMap[key] else {
@@ -378,7 +382,7 @@ public func sliceSelectedTextNodeContent(selection: BaseSelection, textNode: Tex
   return textNode
 }
 
-public func decoratorView(forKey key: NodeKey, createIfNecessary: Bool) -> UIView? {
+public func decoratorView(forKey key: NodeKey, createIfNecessary: Bool) -> PlatformView? {
   guard let editor = getActiveEditor() else {
     return nil
   }

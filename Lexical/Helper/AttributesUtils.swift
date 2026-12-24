@@ -6,7 +6,11 @@
  */
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 enum AttributeUtils {
   static func attributedStringByAddingStyles(
@@ -50,7 +54,7 @@ enum AttributeUtils {
     // hence, they are applied last
     var combinedAttributes = lexicalAttributes.reduce([:]) { $0.merging($1) { $1 } }
 
-    var font = combinedAttributes[.font] as? UIFont ?? LexicalConstants.defaultFont
+    var font = combinedAttributes[.font] as? PlatformFont ?? LexicalConstants.defaultFont
     var fontDescriptor = font.fontDescriptor
     var symbolicTraits = fontDescriptor.symbolicTraits
 
@@ -80,8 +84,10 @@ enum AttributeUtils {
       fontDescriptor = fontDescriptor.addingAttributes([.size: size])
     }
 
-    fontDescriptor = fontDescriptor.withSymbolicTraits(symbolicTraits) ?? fontDescriptor
-    font = UIFont(descriptor: fontDescriptor, size: 0)
+    // There may be no such font, which UIKit says of the first and AppKit of the second.
+    let styled: PlatformFontDescriptor? = fontDescriptor.withSymbolicTraits(symbolicTraits)
+    let styledFont: PlatformFont? = PlatformFont(descriptor: styled ?? fontDescriptor, size: 0)
+    font = styledFont ?? font
 
     combinedAttributes[.font] = font
 

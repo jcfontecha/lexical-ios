@@ -5,7 +5,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#if canImport(UIKit)
 import UIKit
+#endif
 import XCTest
 
 @testable import Lexical
@@ -348,6 +350,7 @@ class ListItemNodeTests: XCTestCase {
     }
   }
 
+  #if canImport(UIKit)
   func testTextViewNewlineDoesNotPublishStaleNativeSelectionAfterEmptyListExit() throws {
     let view = LexicalView(
       editorConfig: EditorConfig(theme: Theme(), plugins: [ListPlugin()]),
@@ -408,6 +411,7 @@ class ListItemNodeTests: XCTestCase {
       XCTAssertTrue(try updatedSelection.anchor.getNode().getParent() === paragraph)
     }
   }
+  #endif
 
   func testItemCharacterWithNestedNumberedList() throws {
     guard let editor else {
@@ -476,6 +480,7 @@ class ListItemNodeTests: XCTestCase {
   }
 }
 
+#if canImport(UIKit)
 private final class SelectionChangeRecorder: NSObject, UITextInputDelegate {
   var selectionDidChangeCount = 0
 
@@ -492,3 +497,4 @@ private final class SelectionChangeRecorder: NSObject, UITextInputDelegate {
   @available(iOS 18.4, *)
   func conversationContext(_ context: UIConversationContext?, didChange textInput: (any UITextInput)?) {}
 }
+#endif
