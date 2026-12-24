@@ -125,6 +125,7 @@ private struct LayoutGeometryState: Equatable {
 
     placeholderLabel.frame.origin = CGPoint(x: textContainer.lineFragmentPadding * 1.5 + textContainerInset.left, y: textContainerInset.top)
     placeholderLabel.sizeToFit()
+    (layoutManager as? LayoutManager)?.positionSpaces(in: self)
 
     let geometryState = LayoutGeometryState(
       boundsSize: bounds.size,
@@ -379,6 +380,68 @@ private struct LayoutGeometryState: Equatable {
     super.unmarkText()
   }
 
+  // MARK: - Spaces
+
+  internal func setSpaces(_ spaces: [ParagraphSpace]) {
+    guard let textStorage = textStorage as? TextStorage else { return }
+    let old = textStorage.placedSpaces.map(\.space.view)
+    textStorage.setSpaces(spaces)
+    for view in old where !spaces.contains(where: { $0.view === view }) { view.removeFromSuperview() }
+    for view in spaces.map(\.view) where view.superview !== self { addSubview(view) }
+    setNeedsLayout()
+  }
+
+  /// The views in the spaces that are open.
+  internal var spaceViews: [UIView] {
+    ((textStorage as? TextStorage)?.placedSpaces ?? []).filter { $0.end != nil }.map(\.space.view)
+  }
+
+  /// The ends of a selection are as high as their lines, and the space below isn't part of them.
+  override public func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
+    let rects = super.selectionRects(for: range), views = spaceViews
+    guard !views.isEmpty else { return rects }
+    return rects.map { rect in
+      var bottom = rect.rect.maxY
+      while let space = views.first(where: { abs($0.frame.maxY - bottom) < 1 && $0.frame.height > 0 && $0.frame.minY > rect.rect.minY }) {
+        bottom = space.frame.minY
+      }
+      return bottom == rect.rect.maxY ? rect : SelectionRect(rect, bottom: bottom)
+    }
+  }
+
+  /// A touch in a space is for the view there: it doesn't move the caret or select. The page can still be scrolled from it.
+  override public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if !(gestureRecognizer is UIPanGestureRecognizer),
+      spaceViews.contains(where: {
+        gestureRecognizer.view?.isDescendant(of: $0) != true && $0.bounds.contains(gestureRecognizer.location(in: $0))
+      })
+    {
+      return false
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  // What stands in a space is read in its place with the page. While the text is edited, VoiceOver gets the text as it is, since
+  // it counts characters in it.
+  override public var accessibilityValue: String? {
+    get {
+      guard let value = super.accessibilityValue, !isFirstResponder, !spaceViews.isEmpty, let textStorage = textStorage as? TextStorage
+      else { return super.accessibilityValue }
+      return textStorage.readingSpaces(in: NSAttributedString(string: value)).string
+    }
+    set { super.accessibilityValue = newValue }
+  }
+
+  override public var accessibilityAttributedValue: NSAttributedString? {
+    get {
+      guard let value = super.accessibilityAttributedValue, !isFirstResponder, !spaceViews.isEmpty,
+        let textStorage = textStorage as? TextStorage
+      else { return super.accessibilityAttributedValue }
+      return textStorage.readingSpaces(in: value)
+    }
+    set { super.accessibilityAttributedValue = newValue }
+  }
+
   // MARK: - Lexical internal
 
   internal func presentDeveloperFacingError(message: String) {
@@ -472,8 +535,12 @@ private struct LayoutGeometryState: Equatable {
       ? self.position(from: beginningOfDocument, offset: nativeSelectionRange.location)
       : nil
     let measuringPosition = currentInsertionPosition ?? position
-    let defaultRect = pendingNativeSelectionRange.map { provisionalCaretRect(for: $0.location) }
+    var defaultRect = pendingNativeSelectionRange.map { provisionalCaretRect(for: $0.location) }
       ?? super.caretRect(for: measuringPosition)
+    if pendingNativeSelectionRange == nil, let textStorage = textStorage as? TextStorage, textStorage.length == 0 {
+      // Without text the caret is as high as the empty line, and a space below that is part of it.
+      defaultRect.size.height -= textStorage.spaceHeight(endingAt: 0)
+    }
 
     // Check if delegate wants to customize the cursor
     if let customRect = cursorDelegate?.textView?(self, cursorRectFor: position, defaultRect: defaultRect) {
@@ -669,6 +736,8 @@ private struct LayoutGeometryState: Equatable {
       y += paragraphStyle?.paragraphSpacingBefore ?? 0
     }
 
+    y += (textStorage as? TextStorage)?.spaceHeight(endingIn: 0..<targetLineStart) ?? 0
+
     let currentLineHeight = lineHeight(
       atCharacterLocation: characterLocation,
       textStorage: textStorage)
@@ -822,6 +891,21 @@ private struct LayoutGeometryState: Equatable {
     rect.origin.y = max(rect.origin.y, minimumY)
     return rect
   }
+}
+
+private final class SelectionRect: UITextSelectionRect {
+  private let base: UITextSelectionRect
+  private let bottom: CGFloat
+
+  init(_ base: UITextSelectionRect, bottom: CGFloat) {
+    (self.base, self.bottom) = (base, bottom)
+  }
+
+  override var rect: CGRect { CGRect(x: base.rect.minX, y: base.rect.minY, width: base.rect.width, height: bottom - base.rect.minY) }
+  override var writingDirection: NSWritingDirection { base.writingDirection }
+  override var containsStart: Bool { base.containsStart }
+  override var containsEnd: Bool { base.containsEnd }
+  override var isVertical: Bool { base.isVertical }
 }
 
 private class TextViewDelegate: NSObject, UITextViewDelegate {

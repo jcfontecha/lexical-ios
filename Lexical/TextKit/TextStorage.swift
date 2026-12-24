@@ -40,6 +40,9 @@ public class TextStorage: NSTextStorage {
   /// Text looked different that isn't part of the edit. It can't be drawn again before the layout managers know of the edit.
   private var needsDisplay = false
 
+  /// Room kept open below paragraphs. Unlike the rendering attributes it stays when the text changes.
+  internal private(set) var placedSpaces: [PlacedSpace] = []
+
   override public init() {
     backingAttributedString = NSMutableAttributedString()
     mode = TextStorageEditingMode.none
@@ -105,6 +108,46 @@ public class TextStorage: NSTextStorage {
     }
   }
 
+  internal func setSpaces(_ new: [ParagraphSpace]) {
+    guard new != placedSpaces.map(\.space) else { return }
+    let old = placedSpaces
+    placedSpaces = new.map { space in
+      PlacedSpace(space: space, end: editor.flatMap { contentEnd(of: space.key, in: $0.getEditorState(), rangeCache: $0.rangeCache) }.map(paragraphEnd(at:)))
+    }
+    // One by one, since a single edit would lay out everything between them too.
+    for end in Set((old + placedSpaces).compactMap(\.end)) {
+      beginEditing()
+      layOutAgain(end)
+      endEditing()
+    }
+  }
+
+  /// Finds the paragraphs of the spaces again. Belongs in the edit that changed them, so that the text is laid out once.
+  internal func placeSpaces(in state: EditorState, rangeCache: [NodeKey: RangeCacheItem]) {
+    for index in placedSpaces.indices {
+      let old = placedSpaces[index].end
+      let new = contentEnd(of: placedSpaces[index].space.key, in: state, rangeCache: rangeCache).map(paragraphEnd(at:))
+      guard new != old else { continue }
+      placedSpaces[index].end = new
+      layOutAgain(old)
+      layOutAgain(new)
+    }
+  }
+
+  /// Where the content of a block ends, before what parts it from the next one. Nil when it isn't in the text.
+  private func contentEnd(of key: NodeKey, in state: EditorState, rangeCache: [NodeKey: RangeCacheItem]) -> Int? {
+    guard let item = rangeCache[key] else { return nil }
+    var ancestor = state.nodeMap[key]
+    while let parent = ancestor?.parent { ancestor = state.nodeMap[parent] }
+    guard ancestor?.key == kRootNodeKey else { return nil }
+    return min(item.range.upperBound - item.postambleLength, length)
+  }
+
+  private func layOutAgain(_ end: Int?) {
+    guard let end else { return }
+    edited(.editedAttributes, range: NSRange(location: max(min(end, length - 1), 0), length: min(length, 1)), changeInLength: 0)
+  }
+
   override open func processEditing() {
     super.processEditing()
     guard needsDisplay else { return }
@@ -140,7 +183,13 @@ public class TextStorage: NSTextStorage {
       renderingAttributes = []
       needsDisplay = true
     }
-    edited(.editedCharacters, range: range, changeInLength: (str as NSString).length - range.length)
+    let change = (str as NSString).length - range.length
+    for index in placedSpaces.indices {
+      guard let end = placedSpaces[index].end, end >= range.location else { continue }
+      // A space whose end is replaced is found again once the nodes are known.
+      placedSpaces[index].end = end >= range.upperBound ? end + change : nil
+    }
+    edited(.editedCharacters, range: range, changeInLength: change)
     endEditing()
   }
 

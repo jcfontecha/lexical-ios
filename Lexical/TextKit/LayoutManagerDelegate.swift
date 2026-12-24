@@ -83,6 +83,16 @@ class LayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
       }
     }
 
+    if let textStorage = textStorage as? TextStorage, !textStorage.placedSpaces.isEmpty,
+      let characterRange = Range(layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil))
+    {
+      let height = textStorage.spaceHeight(endingIn: characterRange)
+      if height != 0 {
+        lineFragmentRect.pointee.size.height += height
+        changed = true
+      }
+    }
+
     return changed
   }
 

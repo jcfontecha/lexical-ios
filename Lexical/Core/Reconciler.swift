@@ -292,6 +292,7 @@ internal enum Reconciler {
     }
 
     editor.rangeCache = reconcilerState.nextRangeCache
+    textStorage.placeSpaces(in: pendingEditorState, rangeCache: rangeCache)
     textStorage.endEditing()
     if let nextSelection = reconcilerState.nextEditorState.selection as? RangeSelection {
       try? editor.frontend?.updateNativeSelection(from: nextSelection)
