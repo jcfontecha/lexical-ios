@@ -211,6 +211,24 @@ public extension LexicalViewDelegate {
     (textView.textStorage as? TextStorage)?.setRenderingAttributes(attributes)
   }
 
+  /// The room kept open below paragraphs.
+  public var paragraphSpaces: [ParagraphSpace] { textStorage.placedSpaces.map(\.space) }
+
+  /// Keeps room open below paragraphs with views laid over it, instead of any given before. Several below one paragraph stand in
+  /// the order given.
+  public func setParagraphSpaces(_ spaces: [ParagraphSpace]) {
+    textView.setSpaces(spaces)
+  }
+
+  /// A text view is one element to VoiceOver, so the views in the spaces, which may be buttons, come after it.
+  override public var accessibilityElements: [Any]? {
+    get {
+      let views = textView.spaceViews
+      return views.isEmpty ? super.accessibilityElements : [textView] + views
+    }
+    set { super.accessibilityElements = newValue }
+  }
+
   @objc public var layoutManager: LayoutManager {
     guard let layoutManager = self.textView.layoutManager as? LayoutManager else {
       // this will never happen

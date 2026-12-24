@@ -87,6 +87,9 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
   }
 
   internal func didCompleteLayoutPass(layoutFinished: Bool) {
+    if layoutFinished, (textStorage as? TextStorage)?.placedSpaces.isEmpty == false {
+      (editor?.frontend as? LexicalView)?.textView.setNeedsLayout()
+    }
     guard layoutFinished, hasPendingGeometryInvalidation else { return }
     let affectedCharacterRange = pendingAffectedCharacterRange
     hasPendingGeometryInvalidation = false
@@ -113,11 +116,24 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
     }
   }
 
+  /// A space isn't in the used rect of its line, which is what a selection covers. Below the last line, the text is higher by it.
+  override public func usedRect(for container: NSTextContainer) -> CGRect {
+    var rect = super.usedRect(for: container)
+    if let textStorage = textStorage as? TextStorage, !textStorage.placedSpaces.isEmpty {
+      rect.size.height += textStorage.spaceHeight(endingAt: textStorage.paragraphEnd(at: textStorage.length))
+    }
+    return rect
+  }
+
   override public func setExtraLineFragmentRect(
     _ fragmentRect: CGRect,
     usedRect: CGRect,
     textContainer: NSTextContainer
   ) {
+    var fragmentRect = fragmentRect
+    if let textStorage = textStorage as? TextStorage {
+      fragmentRect.size.height += textStorage.spaceHeight(endingAt: textStorage.length)
+    }
     guard let lexicalTextStorage = textStorage as? TextStorage,
       let terminalBlock = lexicalTextStorage.terminalBlockLayout,
       terminalBlock.isEmpty,
@@ -230,7 +246,8 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
             let glyphRangeForParagraph = self.glyphRange(forCharacterRange: substringRange, actualCharacterRange: nil)
             let firstCharLineFragment = self.lineFragmentRect(forGlyphAt: glyphRangeForParagraph.location, effectiveRange: nil)
             let lastCharLineFragment = self.lineFragmentRect(forGlyphAt: glyphRangeForParagraph.upperBound - 1, effectiveRange: nil)
-            let containingRect = firstCharLineFragment.union(lastCharLineFragment)
+            var containingRect = firstCharLineFragment.union(lastCharLineFragment)
+            containingRect.size.height -= textStorage.spaceHeight(endingAt: textStorage.paragraphEnd(at: substringRange.location))
             handler(attribute, value, self, attributeRunRange, substringRange, glyphRangeForParagraph, containingRect.offsetBy(dx: origin.x, dy: origin.y), firstCharLineFragment.offsetBy(dx: origin.x, dy: origin.y))
           }
         case .contiguousParagraphs:
@@ -246,6 +263,10 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
 
           var containingRect = firstCharLineFragment.union(lastCharLineFragment).offsetBy(dx: origin.x, dy: origin.y)
 
+          // A space below the last of them isn't part of them.
+          let endsInEmptyLine = paraGroupRange.upperBound == textStorage.length && self.extraLineFragmentRect.height > 0
+          containingRect.size.height -= textStorage.spaceHeight(endingAt: endsInEmptyLine ? textStorage.length : paraGroupRange.upperBound - 1)
+
           // If there are block styles, subtract the margin here. TODO: support nested or overlapping block element styles
           if let blockStyle = textStorage.attribute(.appliedBlockLevelStyles_internal, at: paraGroupRange.location, effectiveRange: nil) as? BlockLevelAttributes {
             containingRect.origin.y += blockStyle.marginTop
@@ -259,6 +280,33 @@ public class LayoutManager: NSLayoutManager, @unchecked Sendable {
           handler(attribute, value, self, attributeRunRange, paraGroupRange, glyphRangeForParagraphs, containingRect, firstCharLineFragment.offsetBy(dx: origin.x, dy: origin.y))
         }
       }
+    }
+  }
+
+  /// Lays the views of the spaces over them, below the last line of their paragraphs.
+  internal func positionSpaces(in textView: UITextView) {
+    guard let textStorage = textStorage as? TextStorage, let textContainer = textContainers.first else { return }
+    var heightBefore: [Int: CGFloat] = [:]
+    for placed in textStorage.placedSpaces {
+      let view = placed.space.view
+      view.isHidden = placed.end == nil
+      guard let end = placed.end else { continue }
+
+      let line: CGRect
+      if end < textStorage.length {
+        line = lineFragmentRect(forGlyphAt: glyphIndexForCharacter(at: end), effectiveRange: nil)
+      } else {
+        ensureLayout(for: textContainer)
+        line = extraLineFragmentRect
+      }
+      let top = line.maxY - textStorage.spaceHeight(endingAt: end) + heightBefore[end, default: 0]
+      heightBefore[end, default: 0] += placed.space.height
+      let frame = CGRect(
+        x: textView.textContainerInset.left + textContainer.lineFragmentPadding,
+        y: textView.textContainerInset.top + top,
+        width: max(textContainer.size.width - 2 * textContainer.lineFragmentPadding, 0),
+        height: placed.space.height)
+      if view.frame != frame { view.frame = frame }
     }
   }
 

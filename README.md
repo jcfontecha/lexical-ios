@@ -46,6 +46,8 @@ This is a **hard fork** of `facebook/lexical-ios`. It no longer tracks upstream:
 
 **Drawing without a node change (`TextStorage.swift`, `LexicalView.swift`).** `LexicalView.setRenderingAttributes(_:)` lays colours and backgrounds over ranges of the text while it is drawn. They are never in the storage, the node tree or the history, and leave the characters that are edited.
 
+**Room below a paragraph (`ParagraphSpace.swift`, `TextStorage.swift`, `LayoutManager.swift`, `TextView.swift`).** `LexicalView.setParagraphSpaces(_:)` keeps room open below blocks, by node key, and lays views of the host over it. It is layout only: the text, the nodes, the history and what is copied stay as they are. The room follows its block through edits, and is closed while the block isn't in the document. Touches there go to the view, and VoiceOver reads its label in its place on the page.
+
 **Fixed line heights and dots (`AttributesUtils.swift`, `LayoutManagerDelegate.swift`, `LayoutManager.swift`, `ListPlugin.swift`).** `.fixedLineHeight` makes every line of a block equally high with its letters and caret in the middle, and `.bulletDiameter` draws a list's bullets as dots. Both are off unless a theme sets them.
 
 **Ends of a range in a neighbour (`RangeSelection.swift`, `Events.swift`, `TextStorage.swift`).** `RangeSelection.excludeEmptyEdges()` takes the ends of a range out of text nodes it covers nothing of, so an autocorrected or composed word keeps its own format instead of the one before it. Marked text is found by where it was inserted, which lets a word be composed right beside one of another format.
