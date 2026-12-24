@@ -566,23 +566,7 @@ class SelectionTests: XCTestCase {
       createExampleNodeTree()
     }
 
-    let beginning = view.textView.beginningOfDocument
-    let ending = view.textView.endOfDocument
-
-    guard let originalPoint = view.textView.position(from: beginning, offset: 10) else {
-      XCTFail("")
-      return
-    }
-
-    guard let newPoint = view.textView.position(from: beginning, offset: 15) else {
-      XCTFail("")
-      return
-    }
-
-    let originalRange = view.textView.textRange(from: originalPoint, to: ending)
-    let newRange = view.textView.textRange(from: newPoint, to: newPoint)
-
-    view.textView.selectedTextRange = originalRange
+    view.textView.selectedRange = NSRange(location: 10, length: view.text.utf16.count - 10)
 
     try editor.update {
       guard let selection = try createSelection(editor: editor) as? RangeSelection else {
@@ -596,7 +580,7 @@ class SelectionTests: XCTestCase {
       XCTAssertEqual(selection.anchor.key, "2")
     }
 
-    view.textView.selectedTextRange = newRange
+    view.textView.selectedRange = NSRange(location: 15, length: 0)
 
     try editor.update {
       guard let selection = try createSelection(editor: editor) as? RangeSelection else {

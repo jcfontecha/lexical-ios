@@ -15,7 +15,7 @@ final class ParagraphSpaceTests: XCTestCase {
 
   private func makeView(_ paragraphs: [String]) throws -> LexicalView {
     let theme = Theme()
-    theme.paragraph = [.font: UIFont.systemFont(ofSize: 20)]
+    theme.paragraph = [.font: PlatformFont.systemFont(ofSize: 20)]
     let view = LexicalView(editorConfig: EditorConfig(theme: theme, plugins: []), featureFlags: FeatureFlags())
     view.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
     try view.editor.update {
@@ -33,7 +33,7 @@ final class ParagraphSpaceTests: XCTestCase {
     return view
   }
 
-  private func space(_ paragraph: Int, _ height: CGFloat = 40, _ view: UIView = UIView()) -> ParagraphSpace {
+  private func space(_ paragraph: Int, _ height: CGFloat = 40, _ view: PlatformView = PlatformView()) -> ParagraphSpace {
     ParagraphSpace(key: keys[paragraph], height: height, view: view)
   }
 
@@ -42,12 +42,12 @@ final class ParagraphSpaceTests: XCTestCase {
     let range = (view.text as NSString).range(of: text)
     XCTAssertNotEqual(range.location, NSNotFound, line: line)
     let glyph = view.layoutManager.glyphIndexForCharacter(at: range.location)
-    return view.layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + view.textView.textContainerInset.top
+    return view.layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + view.topInset
   }
 
   private func caret(_ view: LexicalView, at location: Int) throws -> CGRect {
     view.textView.selectedRange = NSRange(location: location, length: 0)
-    return view.textView.caretRect(for: try XCTUnwrap(view.textView.selectedTextRange).start)
+    return try view.caretRect(at: location)
   }
 
   private func remove(_ paragraph: Int, from view: LexicalView) throws {
@@ -59,9 +59,9 @@ final class ParagraphSpaceTests: XCTestCase {
     let view = try makeView(["one", "two", "three"])
     let before = view.attributedText
     let (one, two, three) = (try top(of: "one", in: view), try top(of: "two", in: view), try top(of: "three", in: view))
-    let height = view.textView.contentSize.height
+    let height = view.textHeight
 
-    let mark = UIView()
+    let mark = PlatformView()
     view.setParagraphSpaces([space(0, 40, mark)])
     view.layoutIfNeeded()
     XCTAssertEqual(try top(of: "one", in: view), one, accuracy: 0.5)
@@ -71,33 +71,33 @@ final class ParagraphSpaceTests: XCTestCase {
     XCTAssertEqual(mark.frame.height, 40)
     XCTAssertEqual(mark.frame.width, view.textLayoutWidth)
     XCTAssertTrue(mark.superview === view.textView)
-    XCTAssertEqual(view.textView.contentSize.height, height + 40, accuracy: 1)
+    XCTAssertEqual(view.textHeight, height + 40, accuracy: 1)
     XCTAssertEqual(view.attributedText, before)
 
     view.setParagraphSpaces([])
     view.layoutIfNeeded()
     XCTAssertEqual(try top(of: "two", in: view), two, accuracy: 0.5)
-    XCTAssertEqual(view.textView.contentSize.height, height, accuracy: 1)
+    XCTAssertEqual(view.textHeight, height, accuracy: 1)
     XCTAssertNil(mark.superview)
   }
 
   func testASpaceIsBelowTheLastLineOfAWrappedParagraphAtTheEndOfTheText() throws {
     let view = try makeView(["one", String(repeating: "many words ", count: 12) + "last"])
-    let height = view.textView.contentSize.height
-    let mark = UIView()
+    let height = view.textHeight
+    let mark = PlatformView()
     view.setParagraphSpaces([space(1, 40, mark)])
     view.layoutIfNeeded()
     let last = try top(of: "last", in: view)
-    XCTAssertEqual(mark.frame.minY, last + UIFont.systemFont(ofSize: 20).lineHeight, accuracy: 1)
-    XCTAssertEqual(view.textView.contentSize.height, height + 40, accuracy: 1)
+    XCTAssertEqual(mark.frame.minY, last + PlatformFont.systemFont(ofSize: 20).lineHeight, accuracy: 1)
+    XCTAssertEqual(view.textHeight, height + 40, accuracy: 1)
 
     view.textView.selectedRange = NSRange(location: view.text.utf16.count, length: 0)
     view.textView.insertText(String(repeating: " more words", count: 6))
     view.layoutIfNeeded()
     XCTAssertGreaterThan(try top(of: "more words", in: view), 0)
     let end = view.layoutManager.lineFragmentRect(forGlyphAt: view.layoutManager.numberOfGlyphs - 1, effectiveRange: nil)
-    XCTAssertEqual(mark.frame.maxY, end.maxY + view.textView.textContainerInset.top, accuracy: 0.5)
-    XCTAssertEqual(end.height, UIFont.systemFont(ofSize: 20).lineHeight + 40, accuracy: 1)
+    XCTAssertEqual(mark.frame.maxY, end.maxY + view.topInset, accuracy: 0.5)
+    XCTAssertEqual(end.height, PlatformFont.systemFont(ofSize: 20).lineHeight + 40, accuracy: 1)
     let heights = lineHeights(view)
     XCTAssertEqual(heights.filter { $0 > 50 }.count, 1, "\(heights)")
   }
@@ -113,12 +113,12 @@ final class ParagraphSpaceTests: XCTestCase {
   func testASpaceBelowAnEmptyLastParagraph() throws {
     for paragraphs in [["one", ""], [""]] {
       let view = try makeView(paragraphs)
-      let height = view.textView.contentSize.height
+      let height = view.textHeight
       let caretBefore = try caret(view, at: view.text.utf16.count)
-      let mark = UIView()
+      let mark = PlatformView()
       view.setParagraphSpaces([space(paragraphs.count - 1, 40, mark)])
       view.layoutIfNeeded()
-      XCTAssertEqual(view.textView.contentSize.height, height + 40, accuracy: 1)
+      XCTAssertEqual(view.textHeight, height + 40, accuracy: 1)
       let caretAfter = try caret(view, at: view.text.utf16.count)
       XCTAssertEqual(caretAfter.minY, caretBefore.minY, accuracy: 0.01)
       XCTAssertEqual(caretAfter.height, caretBefore.height, accuracy: 0.01)
@@ -129,7 +129,7 @@ final class ParagraphSpaceTests: XCTestCase {
 
   func testASpaceStaysWithItsParagraphWhileTheTextChanges() throws {
     let view = try makeView(["one", "two", "three"])
-    let mark = UIView()
+    let mark = PlatformView()
     view.setParagraphSpaces([space(1, 40, mark)])
     view.layoutIfNeeded()
 
@@ -164,14 +164,14 @@ final class ParagraphSpaceTests: XCTestCase {
     view.textView.deleteBackward()
     view.layoutIfNeeded()
     XCTAssertEqual(view.text, "one\nnew\ntwo!three")
-    XCTAssertEqual(mark.frame.minY, try top(of: "two", in: view) + UIFont.systemFont(ofSize: 20).lineHeight, accuracy: 1)
+    XCTAssertEqual(mark.frame.minY, try top(of: "two", in: view) + PlatformFont.systemFont(ofSize: 20).lineHeight, accuracy: 1)
     XCTAssertEqual(lineHeights(view).filter { $0 > 50 }.count, 1)
   }
 
   func testASpaceIsClosedWhileItsParagraphIsNotThere() throws {
     let view = try makeView(["one", "two", "three"])
-    let height = view.textView.contentSize.height
-    let mark = UIView()
+    let height = view.textHeight
+    let mark = PlatformView()
     view.setParagraphSpaces([space(1, 40, mark)])
     view.layoutIfNeeded()
     let state = view.editor.getEditorState()
@@ -187,13 +187,13 @@ final class ParagraphSpaceTests: XCTestCase {
     XCTAssertEqual(view.text, "one\ntwo\nthree")
     XCTAssertFalse(mark.isHidden)
     XCTAssertEqual(mark.frame.maxY, try top(of: "three", in: view), accuracy: 0.5)
-    XCTAssertEqual(view.textView.contentSize.height, height + 40, accuracy: 1)
+    XCTAssertEqual(view.textHeight, height + 40, accuracy: 1)
   }
 
   func testSpacesBelowOneParagraphStandInTheOrderGiven() throws {
     let view = try makeView(["one", "two"])
     let two = try top(of: "two", in: view)
-    let first = UIView(), second = UIView()
+    let first = PlatformView(), second = PlatformView()
     view.setParagraphSpaces([space(0, 40, first), space(0, 30, second)])
     view.layoutIfNeeded()
     XCTAssertEqual(first.frame.minY, two, accuracy: 0.5)
@@ -221,15 +221,11 @@ final class ParagraphSpaceTests: XCTestCase {
 
   func testSelectedTextIsMarkedWithoutTheSpaceBelowIt() throws {
     let view = try makeView(["one", "two"])
-    func selected() throws -> [CGRect] {
-      let start = view.textView.beginningOfDocument
-      let range = try XCTUnwrap(view.textView.textRange(from: start, to: try XCTUnwrap(view.textView.position(from: start, offset: 3))))
-      return view.textView.selectionRects(for: range).map(\.rect)
-    }
-    let before = try selected()
+    let word = NSRange(location: 0, length: 3)
+    let before = try view.highlight(of: word)
     view.setParagraphSpaces([space(0), space(0, 30)])
     view.layoutIfNeeded()
-    let after = try selected()
+    let after = try view.highlight(of: word)
     XCTAssertEqual(after.count, before.count)
     for (one, other) in zip(after, before) {
       XCTAssertEqual(one.minX, other.minX, accuracy: 0.5)
@@ -250,20 +246,25 @@ final class ParagraphSpaceTests: XCTestCase {
       view.textStorage.mode = .controllerMode
       view.textStorage.addAttribute(key, value: true, range: NSRange(location: 0, length: 3))
       view.textStorage.mode = .none
-      func draw() {
-        _ = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400)).image { _ in
+      let context = try XCTUnwrap(
+        CGContext(
+          data: nil, width: 300, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      func drawBackground() {
+        draw(in: context) {
           view.layoutManager.drawBackground(forGlyphRange: NSRange(location: 0, length: view.layoutManager.numberOfGlyphs), at: .zero)
         }
       }
-      draw()
+      drawBackground()
       let before = try XCTUnwrap(drawn.last)
       view.setParagraphSpaces([space(0)])
       view.layoutIfNeeded()
-      draw()
+      drawBackground()
       XCTAssertEqual(try XCTUnwrap(drawn.last), before, accuracy: 0.5)
     }
   }
 
+  #if canImport(UIKit)
   private final class Touch: UITapGestureRecognizer {
     var point = CGPoint.zero
     weak var reference: UIView?
@@ -298,4 +299,5 @@ final class ParagraphSpaceTests: XCTestCase {
     try remove(0, from: view)
     XCTAssertEqual(view.accessibilityElements?.count ?? 0, 0)
   }
+  #endif
 }

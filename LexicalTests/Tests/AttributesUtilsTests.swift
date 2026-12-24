@@ -37,16 +37,16 @@ class AttributesUtilsTests: XCTestCase {
       )
 
       for attributeDict in attributes {
-        if let font = attributeDict[.font] as? UIFont {
+        if let font = attributeDict[.font] as? PlatformFont {
           XCTAssertTrue(font.familyName == "Helvetica", "Node font attribute is incorrect")
         }
       }
     }
   }
 
-  private func firstFontInAttributedString(attrStr: NSAttributedString) -> UIFont {
+  private func firstFontInAttributedString(attrStr: NSAttributedString) -> PlatformFont {
     let font = attrStr.attribute(.font, at: 0, effectiveRange: nil)
-    return font as? UIFont ?? UIFont.systemFont(ofSize: UIFont.systemFontSize)
+    return font as? PlatformFont ?? PlatformFont.systemFont(ofSize: PlatformFont.systemFontSize)
   }
 
   func testattributedStringByAddingStyles() throws {
@@ -240,8 +240,8 @@ class AttributesUtilsTests: XCTestCase {
       try rootNode.append([paragraphNode])
     }
 
-    let attributedString = view.textView.attributedText
-    if let attribute = attributedString?.attribute(.font, at: 1, effectiveRange: nil) as? UIFont {
+    let attributedString = view.attributedText
+    if let attribute = attributedString.attribute(.font, at: 1, effectiveRange: nil) as? PlatformFont {
       XCTAssertEqual(attribute.familyName, "Arial")
       XCTAssertEqual(attribute.pointSize, 18)
     }
@@ -267,8 +267,8 @@ class AttributesUtilsTests: XCTestCase {
       try rootNode.append([headingNode])
     }
 
-    let attributedString = view.textView.attributedText
-    if let attribute = attributedString?.attribute(.font, at: 1, effectiveRange: nil) as? UIFont {
+    let attributedString = view.attributedText
+    if let attribute = attributedString.attribute(.font, at: 1, effectiveRange: nil) as? PlatformFont {
       XCTAssertEqual(attribute.familyName, "Helvetica")
       XCTAssertEqual(attribute.pointSize, 36)
     }
@@ -569,7 +569,8 @@ class AttributesUtilsTests: XCTestCase {
     }
 
     func paragraphStyle(in view: LexicalView, at location: Int) throws -> NSParagraphStyle {
-      guard let attributedText = view.textView.attributedText,
+      let attributedText = view.attributedText
+      guard
         let style = attributedText.attribute(
           .paragraphStyle,
           at: location,
@@ -688,10 +689,7 @@ class AttributesUtilsTests: XCTestCase {
       try rootNode.append([paragraphNode, codeNode])
     }
 
-    guard let attributedString = view.textView.attributedText else {
-      XCTFail("No attr string")
-      return
-    }
+    let attributedString = view.attributedText
     XCTAssertEqual(attributedString.string, "Para1\nline1\nline2")
 
     // test that line1 gets the spacing before
@@ -741,10 +739,7 @@ class AttributesUtilsTests: XCTestCase {
       try rootNode.append([paragraphNode, codeNode, paraNode2])
     }
 
-    guard let attributedString = view.textView.attributedText else {
-      XCTFail("No attr string")
-      return
-    }
+    let attributedString = view.attributedText
     XCTAssertEqual(attributedString.string, "Para1\nline1\n\ntext2")
 
     // test that line1 gets the spacing before
@@ -792,10 +787,7 @@ class AttributesUtilsTests: XCTestCase {
       try rootNode.append([paragraphNode, codeNode])
     }
 
-    guard let attributedString = view.textView.attributedText else {
-      XCTFail("No attr string")
-      return
-    }
+    let attributedString = view.attributedText
     XCTAssertEqual(attributedString.string, "Para1\nline1\n")
 
     // test that line1 gets the spacing before
@@ -853,10 +845,7 @@ class AttributesUtilsTests: XCTestCase {
       try rootNode.append([paragraphNode, codeNode, paraNode2])
     }
 
-    guard let attributedString = view.textView.attributedText else {
-      XCTFail("No attr string")
-      return
-    }
+    let attributedString = view.attributedText
     XCTAssertEqual(attributedString.string, "Para1\nline1\n\n")
 
     // test that line1 gets the spacing before

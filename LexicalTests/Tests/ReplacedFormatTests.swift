@@ -38,7 +38,7 @@ final class ReplacedFormatTests: XCTestCase {
   func testACorrectedWordKeepsItsFormat() throws {
     view.textView.selectedRange = NSRange(location: 7, length: 0)
     // As the keyboard does it, without the selection.
-    view.textView.textStorage.replaceCharacters(in: NSRange(location: 4, length: 3), with: "the")
+    view.textStorage.replaceCharacters(in: NSRange(location: 4, length: 3), with: "the")
     XCTAssertEqual(try pieces(), ["one ", "*the", " two"])
   }
 
@@ -46,7 +46,7 @@ final class ReplacedFormatTests: XCTestCase {
     view.textView.selectedRange = NSRange(location: 4, length: 3)
     view.textView.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
     view.textView.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0))
-    XCTAssertEqual(view.textView.markedTextRange.map { view.textView.text(in: $0) }, "にほ")
+    XCTAssertEqual(view.nativeSelection.markedRange.map { (view.text as NSString).substring(with: $0) }, "にほ")
     view.textView.unmarkText()
     XCTAssertEqual(try pieces(), ["one ", "*にほ", " two"])
   }
