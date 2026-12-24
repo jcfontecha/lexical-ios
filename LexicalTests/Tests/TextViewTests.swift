@@ -943,6 +943,104 @@ class TextViewTests: XCTestCase {
     XCTAssertEqual(measuredRect.midY, glyphTop + font.lineHeight / 2, accuracy: 0.5)
   }
 
+  func testMeasuredCaretStandsOnTheLettersInAMinimumLineHeight() throws {
+    let font = UIFont.systemFont(ofSize: 20)
+    let style = NSMutableParagraphStyle()
+    style.minimumLineHeight = 40
+    let layout = measuredCaretTestLayout(for: NSAttributedString(string: "Body\n", attributes: [.font: font, .paragraphStyle: style]))
+
+    // TextKit puts the extra height above the letters.
+    let stale = CGRect(x: 0, y: 0, width: 2, height: 40)
+    let measuredRect = measuredCaretRect(layout: layout, offset: 2, defaultRect: stale)
+    XCTAssertEqual(measuredRect.height, font.lineHeight, accuracy: 0.5)
+    XCTAssertEqual(measuredRect.maxY, 40, accuracy: 0.5)
+    XCTAssertEqual(measuredCaretRect(layout: layout, offset: 5, defaultRect: stale).maxY, 80, accuracy: 0.5)
+  }
+
+  func testMeasuredCaretInAnEmptyLineBetweenTwoOthersIsInThatLine() throws {
+    let font = UIFont.systemFont(ofSize: 20)
+    let layout = measuredCaretTestLayout(for: NSAttributedString(string: "one\n\ntwo", attributes: [.font: font]))
+    let stale = CGRect(x: 0, y: 0, width: 2, height: 40)
+    let tops = [3, 4, 5].map { measuredCaretRect(layout: layout, offset: $0, defaultRect: stale).minY }
+    XCTAssertEqual(tops[1] - tops[0], font.lineHeight, accuracy: 0.5)
+    XCTAssertEqual(tops[2] - tops[1], font.lineHeight, accuracy: 0.5)
+  }
+
+  // MARK: - Selection
+
+  /// Lines of 30 with letters of 20 in their middle, and 14 below every paragraph.
+  private func selectionTestView(_ paragraphs: [String]) throws -> (view: LexicalView, font: UIFont) {
+    let font = UIFont.systemFont(ofSize: 20)
+    let theme = Theme()
+    theme.paragraph = [.font: font, .fixedLineHeight: CGFloat(30), .paragraphSpacing: CGFloat(14)]
+    let view = LexicalView(editorConfig: EditorConfig(theme: theme, plugins: []), featureFlags: FeatureFlags())
+    view.frame = CGRect(x: 0, y: 0, width: 300, height: 600)
+    try view.editor.update {
+      guard let root = getRoot() else { return }
+      try root.getChildren().forEach { try $0.remove() }
+      for text in paragraphs {
+        let paragraph = createParagraphNode()
+        if !text.isEmpty { try paragraph.append([createTextNode(text: text)]) }
+        try root.append([paragraph])
+      }
+    }
+    view.layoutIfNeeded()
+    return (view, font)
+  }
+
+  private func selectionRects(_ view: LexicalView, _ range: NSRange) throws -> [UITextSelectionRect] {
+    let start = try XCTUnwrap(view.textView.position(from: view.textView.beginningOfDocument, offset: range.location))
+    let end = try XCTUnwrap(view.textView.position(from: start, offset: range.length))
+    return view.textView.selectionRects(for: try XCTUnwrap(view.textView.textRange(from: start, to: end)))
+  }
+
+  func testTheEndsAndTheHighlightOfAWordAreAsHighAsItsLetters() throws {
+    let (view, font) = try selectionTestView(["one", "two"])
+    let inset = view.textView.textContainerInset.top + (30 - font.lineHeight) / 2
+    for (range, top) in [(NSRange(location: 0, length: 3), inset), (NSRange(location: 4, length: 3), inset + 44)] {
+      let rects = try selectionRects(view, range)
+      XCTAssertTrue(rects.contains(where: \.containsStart))
+      XCTAssertTrue(rects.contains(where: \.containsEnd))
+      for rect in rects.map(\.rect) {
+        XCTAssertEqual(rect.minY, top, accuracy: 0.5)
+        XCTAssertEqual(rect.maxY, top + font.lineHeight, accuracy: 0.5)
+      }
+    }
+  }
+
+  func testTheCaretInAnEmptyParagraphIsWhereItsFirstLetterWillBe() throws {
+    for paragraphs in [["", "two"], ["one", "", "three"], ["one", ""]] {
+      let (view, font) = try selectionTestView(paragraphs)
+      let line = try XCTUnwrap(paragraphs.firstIndex(of: "")), textView = view.textView
+      textView.selectedRange = NSRange(location: line == 0 ? 0 : 4, length: 0)
+      let caret = textView.caretRect(for: try XCTUnwrap(textView.selectedTextRange).start)
+      XCTAssertEqual(caret.minY, textView.textContainerInset.top + CGFloat(line) * 44 + (30 - font.lineHeight) / 2, accuracy: 0.5, "\(paragraphs)")
+      XCTAssertEqual(caret.height, font.lineHeight, accuracy: 0.5, "\(paragraphs)")
+    }
+  }
+
+  func testAHighlightFillsTheLinesOfAParagraphButNotTheSpaceBelowIt() throws {
+    let long = String(repeating: "many words ", count: 9) + "last"
+    let (view, font) = try selectionTestView([long, "", "two"])
+    let inset = view.textView.textContainerInset.top, extra = (30 - font.lineHeight) / 2
+    let paragraph = view.layoutManager.lineFragmentRect(
+      forGlyphAt: view.layoutManager.glyphIndexForCharacter(at: long.utf16.count - 1), effectiveRange: nil).minY + 30
+    XCTAssertGreaterThan(paragraph, 60)
+
+    let rects = try selectionRects(view, NSRange(location: 0, length: view.text.utf16.count)).map(\.rect).filter { $0.width > 0 }
+    /// How much of a stretch from the top is highlighted.
+    func covered(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
+      let points = stride(from: from + 0.25, to: to, by: 0.5)
+      return CGFloat(points.filter { y in rects.contains { $0.minY - inset <= y && y <= $0.maxY - inset } }.count) / 2
+    }
+    XCTAssertEqual(covered(extra, paragraph - extra), paragraph - 2 * extra, accuracy: 1)
+    XCTAssertEqual(covered(paragraph, paragraph + 14), 0)
+    XCTAssertEqual(covered(paragraph + 14 + extra, paragraph + 44 - extra), font.lineHeight, accuracy: 1, "the empty line")
+    XCTAssertEqual(covered(paragraph + 14, paragraph + 44), font.lineHeight, accuracy: 1, "no more than its letters would be")
+    XCTAssertEqual(covered(paragraph + 44, paragraph + 58), 0)
+    XCTAssertEqual(covered(paragraph + 58 + extra, paragraph + 88 - extra), font.lineHeight, accuracy: 1)
+  }
+
   private func measuredCaretRect(
     layout: (textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer),
     offset: Int,

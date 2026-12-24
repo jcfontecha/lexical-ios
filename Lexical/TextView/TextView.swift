@@ -396,17 +396,38 @@ private struct LayoutGeometryState: Equatable {
     ((textStorage as? TextStorage)?.placedSpaces ?? []).filter { $0.end != nil }.map(\.space.view)
   }
 
-  /// The ends of a selection are as high as their lines, and the space below isn't part of them.
+  /// UIKit's rects are as high as the lines, with the space below the paragraph at the ends of the selection. These are as high as
+  /// the letters, and leave out the space between paragraphs.
   override public func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
-    let rects = super.selectionRects(for: range), views = spaceViews
-    guard !views.isEmpty else { return rects }
-    return rects.map { rect in
-      var bottom = rect.rect.maxY
-      while let space = views.first(where: { abs($0.frame.maxY - bottom) < 1 && $0.frame.height > 0 && $0.frame.minY > rect.rect.minY }) {
-        bottom = space.frame.minY
+    let rects = super.selectionRects(for: range)
+    let characters = NSRange(location: offset(from: beginningOfDocument, to: range.start), length: offset(from: range.start, to: range.end))
+    let extraLineAttributes = extraLineAttributes, inset = textContainerInset.top
+
+    return rects.flatMap { rect -> [UITextSelectionRect] in
+      let lines = layoutManager.selectedLines(
+        in: characters, within: rect.rect.offsetBy(dx: 0, dy: -inset), extraLineAttributes: extraLineAttributes)
+      guard let first = lines.first, let last = lines.last else { return [rect] }
+      // The ends, which the handles are drawn at.
+      if rect.rect.width == 0 { return [SelectionRect(rect, (rect.containsEnd ? last : first).letters, inset: inset)] }
+      var parts: [ClosedRange<CGFloat>] = []
+      for line in lines {
+        if let last = parts.last, line.highlight.lowerBound <= last.upperBound {
+          parts[parts.count - 1] = last.lowerBound...max(last.upperBound, line.highlight.upperBound)
+        } else {
+          parts.append(line.highlight)
+        }
       }
-      return bottom == rect.rect.maxY ? rect : SelectionRect(rect, bottom: bottom)
+      return parts.enumerated().map { index, part in
+        SelectionRect(rect, part, inset: inset, isFirst: index == 0, isLast: index == parts.count - 1)
+      }
     }
+  }
+
+  /// What the empty last line is set in. The character before it is of the paragraph above.
+  private var extraLineAttributes: [NSAttributedString.Key: Any] {
+    guard let textStorage = textStorage as? TextStorage else { return typingAttributes }
+    if let attributes = textStorage.extraLineFragmentAttributes, attributes[.font] != nil { return attributes }
+    return textStorage.length > 0 ? textStorage.attributes(at: textStorage.length - 1, effectiveRange: nil) : typingAttributes
   }
 
   /// A touch in a space is for the view there: it doesn't move the caret or select. The page can still be scrolled from it.
@@ -540,6 +561,10 @@ private struct LayoutGeometryState: Equatable {
     if pendingNativeSelectionRange == nil, let textStorage = textStorage as? TextStorage, textStorage.length == 0 {
       // Without text the caret is as high as the empty line, and a space below that is part of it.
       defaultRect.size.height -= textStorage.spaceHeight(endingAt: 0)
+      if let letters = layoutManager.letterHeightInExtraLine(attributes: extraLineAttributes) {
+        defaultRect.origin.y = textContainerInset.top + letters.lowerBound
+        defaultRect.size.height = letters.upperBound - letters.lowerBound
+      }
     }
 
     // Check if delegate wants to customize the cursor
@@ -658,9 +683,6 @@ private struct LayoutGeometryState: Equatable {
       return verticallyCenter(rect, in: defaultRect, minimumY: textContainerInset.top)
     }
 
-    var lineFragmentGlyphRange = NSRange(location: 0, length: 0)
-    let lineFragmentRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: &lineFragmentGlyphRange)
-    let usedLineFragmentRect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
     // Walks every paragraph above the caret, so only when it is needed.
     func fallbackLineMidY() -> CGFloat {
       caretLineMidY(
@@ -678,36 +700,20 @@ private struct LayoutGeometryState: Equatable {
       textContainerInset: textContainerInset,
       fallbackX: rect.origin.x)
     let text = textStorage.string as NSString
-    if cursorLocation >= textStorage.length,
-       textStorage.length > 0,
-       isLineBoundary(text.character(at: textStorage.length - 1)) {
-      rect.origin.y = textContainerInset.top + fallbackLineMidY() - rect.height / 2
-      rect.origin.y = max(rect.origin.y, textContainerInset.top + max(lineFragmentRect.minY, 0))
-      return rect
-    }
-    // Centre the caret on the visual glyph line, not the used rect midpoint.
-    // TextKit stretches `usedLineFragmentRect` downward by the paragraph's
-    // lineSpacing (added as bottom padding below the rendered glyph run), so
-    // `usedLineFragmentRect.midY` sits ~lineSpacing/2 below the actual
-    // cap-height centre of the line. Aligning to the top of the used rect
-    // plus half the font's lineHeight keeps the caret visually centred on
-    // the rendered characters, including in non-last paragraphs and softly
-    // wrapped lines where the used rect carries trailing lineSpacing. The
-    // document's first line fragment also carries its paragraph's
-    // spacing-before at the top of the used rect, above the glyphs.
-    let lineMidY: CGFloat
-    if usedLineFragmentRect.isEmpty {
-      lineMidY = fallbackLineMidY()
+    let letters: ClosedRange<CGFloat>?
+    if cursorLocation >= textStorage.length, isLineBoundary(text.character(at: textStorage.length - 1)) {
+      let attributes = (textStorage as? TextStorage)?.extraLineFragmentAttributes ?? [:]
+      letters = layoutManager.letterHeightInExtraLine(
+        attributes: attributes[.font] != nil ? attributes : textStorage.attributes(at: characterLocation, effectiveRange: nil))
     } else {
-      let glyphRunTop = usedLineFragmentRect.minY
-        + (lineFragmentGlyphRange.location == 0
-          ? LayoutManagerDelegate.firstLineFragmentSpacingBefore(in: layoutManager) : 0)
-      let fixedLineHeight = AttributeUtils.coerceCGFloat(textStorage.attribute(.fixedLineHeight, at: characterLocation, effectiveRange: nil))
-      lineMidY = glyphRunTop + (fixedLineHeight ?? rect.height) / 2
+      letters = layoutManager.letterHeight(at: characterLocation)
     }
-    rect.origin.y = textContainerInset.top + lineMidY - rect.height / 2
-    rect.origin.y = max(rect.origin.y, textContainerInset.top + max(lineFragmentRect.minY, 0))
-
+    if let letters {
+      rect.origin.y = textContainerInset.top + letters.lowerBound
+      rect.size.height = letters.upperBound - letters.lowerBound
+    } else {
+      rect.origin.y = textContainerInset.top + max(fallbackLineMidY() - rect.height / 2, 0)
+    }
     return rect
   }
 
@@ -873,7 +879,8 @@ private struct LayoutGeometryState: Equatable {
     guard textLength > 0 else { return nil }
     if cursorLocation < textLength {
       let characterLocation = max(cursorLocation, 0)
-      if cursorLocation > 0, isLineBoundary(text.character(at: characterLocation)) {
+      // At the end of a line. In an empty one the character before is of the line above.
+      if cursorLocation > 0, isLineBoundary(text.character(at: characterLocation)), !isLineBoundary(text.character(at: cursorLocation - 1)) {
         return cursorLocation - 1
       }
       return characterLocation
@@ -895,16 +902,20 @@ private struct LayoutGeometryState: Equatable {
 
 private final class SelectionRect: UITextSelectionRect {
   private let base: UITextSelectionRect
-  private let bottom: CGFloat
+  private let frame: CGRect
+  private let isFirst: Bool
+  private let isLast: Bool
 
-  init(_ base: UITextSelectionRect, bottom: CGFloat) {
-    (self.base, self.bottom) = (base, bottom)
+  init(_ base: UITextSelectionRect, _ height: ClosedRange<CGFloat>, inset: CGFloat, isFirst: Bool = true, isLast: Bool = true) {
+    self.base = base
+    frame = CGRect(x: base.rect.minX, y: inset + height.lowerBound, width: base.rect.width, height: height.upperBound - height.lowerBound)
+    (self.isFirst, self.isLast) = (isFirst, isLast)
   }
 
-  override var rect: CGRect { CGRect(x: base.rect.minX, y: base.rect.minY, width: base.rect.width, height: bottom - base.rect.minY) }
+  override var rect: CGRect { frame }
   override var writingDirection: NSWritingDirection { base.writingDirection }
-  override var containsStart: Bool { base.containsStart }
-  override var containsEnd: Bool { base.containsEnd }
+  override var containsStart: Bool { base.containsStart && isFirst }
+  override var containsEnd: Bool { base.containsEnd && isLast }
   override var isVertical: Bool { base.isVertical }
 }
 

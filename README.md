@@ -16,7 +16,7 @@ This is a **hard fork** of `facebook/lexical-ios`. It no longer tracks upstream:
 
 ### What diverges, and why
 
-**Caret geometry (`TextView.swift`, +~395 lines).** `caretRect(for:)` is reimplemented on font metrics instead of UIKit's default: `fontMetricsCaretRect` centers the caret on the glyph cap-height of the *visual* line (TextKit pads `usedLineFragmentRect` downward by `lineSpacing`, pushing `midY` below the visible center), `caretX` resolves the visual-line start via `lineFragmentRect` so soft-wrapped lines position correctly with `headIndent`/`firstLineHeadIndent`, and the no-glyph fallback includes `lineSpacing` in its line advance. A `TextViewCursorDelegate` protocol allows host-side overrides. This machinery is TextKit 1 (`NSLayoutManager`) by construction.
+**Caret geometry (`TextView.swift`, +~395 lines).** `caretRect(for:)` is reimplemented on font metrics instead of UIKit's default: `fontMetricsCaretRect` stands on the baseline of the *visual* line and is as high as the font, from ascender to descender (`LetterHeight.swift`), so line heights and paragraph spacing never stretch it; `selectionRects(for:)` measures the handles and the highlight the same way, filling the lines within a paragraph but not the space between two. `caretX` resolves the visual-line start via `lineFragmentRect` so soft-wrapped lines position correctly with `headIndent`/`firstLineHeadIndent`, and the no-glyph fallback includes `lineSpacing` in its line advance. A `TextViewCursorDelegate` protocol allows host-side overrides. This machinery is TextKit 1 (`NSLayoutManager`) by construction.
 
 **Reconciler & selection (`Reconciler.swift`, `SelectionUtils.swift`, `FrontendProtocol.swift`, `RangeSelection.swift`).** From the canonical-state work:
 
